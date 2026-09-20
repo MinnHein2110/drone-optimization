@@ -626,27 +626,21 @@ def generate_cube_guess(spin):
    
 def objective_function(x, spin):   
     analysis = analyze_configuration(x, spin)   
+
+    # If the drone violates any physical constraints, return a massive penalty.
+    # We are trying to MINIMIZE, so a large positive number means "bad design".
+    if not analysis["is_feasible"]:
+        total_penalty = (
+            analysis["overlap_penalty"] +
+            analysis["aero_penalty"] +
+            analysis["com_penalty"] +
+            analysis["rank_violation"] +
+            analysis["hover_penalty"]
+        )
+        return 1000.0 + (total_penalty * 1000.0)
+
     # We want to MAXIMIZE sigma_min_W, which means MINIMIZING -sigma_min_W 
     return -analysis["sigma_min_W"] 
- 
-def constraint_function(x, spin): 
-    analysis = analyze_configuration(x, spin) 
-    # The constraints are satisfied when these penalty values are 0.0 
-    # By returning an array, differential_evolution requires EVERY element to be within bounds. 
-    return [ 
-        analysis["overlap_penalty"], 
-        analysis["aero_penalty"], 
-        analysis["com_penalty"], 
-        analysis["rank_violation"], 
-        analysis["hover_penalty"] 
-    ] 
-
-class SpinConstraint:
-    def __init__(self, spin):
-        self.spin = spin
-        
-    def __call__(self, x):
-        return constraint_function(x, self.spin)
    
 # =============================================================================   
 # 5. Visualization   
@@ -914,20 +908,13 @@ if __name__ == "__main__":
                         init_param = init_pop   
                     else:   
                         init_param = 'latinhypercube' # Fallback if N != 8   
-                           
-                    nlc = NonlinearConstraint( 
-                        SpinConstraint(spin),  
-                        [-np.inf, -np.inf, -np.inf, -np.inf, -np.inf],  
-                        [CONSTRAINT_TOLERANCE, CONSTRAINT_TOLERANCE, CONSTRAINT_TOLERANCE, CONSTRAINT_TOLERANCE, CONSTRAINT_TOLERANCE] 
-                    ) 
- 
+
                     return differential_evolution(   
                         objective_function,   
                         bounds,   
                         args=(spin,), maxiter=args.maxiter, popsize=args.popsize,   
                         init=init_param,   
-                        disp=True, polish=True, workers=args.workers, 
-                        constraints=(nlc,) 
+                        disp=True, polish=True, workers=args.workers
                     )   
                        
                 res = solve_wrapper()   
