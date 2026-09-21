@@ -914,7 +914,8 @@ if __name__ == "__main__":
                         bounds,   
                         args=(spin,), maxiter=args.maxiter, popsize=args.popsize,   
                         init=init_param,   
-                        disp=True, polish=False, workers=args.workers
+                        disp=True, polish=True, workers=args.workers, 
+                        constraints=(nlc,) 
                     )   
                        
                 res = solve_wrapper()   
