@@ -490,25 +490,32 @@ def analyze_configuration(x, spin):
             margin_int_arm = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_arm[:, j], u_arm[:, j], R_arm, H_arm[j])  
             aero_penalty += dist_decay_penalty(margin_int_arm, p_prop[:, i], closest_arm_pt_int, L_intake)  
  
+            aero_buffer = 0.035
+
+            # Helper to calculate aerodynamic stream vs stream penalty
+            def aero_stream_penalty(margin, d):
+                penetration = -margin - aero_buffer
+                if penetration > 0:
+                    return (penetration**2) * (1.0 - 0.5 * d)
+                return 0.0
+
             # Exhaust vs Exhaust 
             margin_exh_exh = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_exh[:, j], u_exh[:, j], D_prop/2, L_exhaust) 
-            if margin_exh_exh < 0: 
-                aero_penalty += -margin_exh_exh 
+            d_align = dot3(u[:, i], u[:, j])
+            aero_penalty += aero_stream_penalty(margin_exh_exh, d_align)
                  
             # Intake vs Intake 
             margin_int_int = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_int[:, j], u_int[:, j], D_prop/2, L_intake) 
-            if margin_int_int < 0: 
-                aero_penalty += -margin_int_int 
+            aero_penalty += aero_stream_penalty(margin_int_int, d_align)
                  
             # Exhaust vs Intake 
             margin_exh_int = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_int[:, j], u_int[:, j], D_prop/2, L_intake) 
-            if margin_exh_int < 0: 
-                aero_penalty += -margin_exh_int 
+            d_cross = -dot3(u[:, i], u[:, j])
+            aero_penalty += aero_stream_penalty(margin_exh_int, d_cross)
              
             # Intake vs Exhaust (j's exhaust vs i's intake) 
             margin_int_exh = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_exh[:, j], u_exh[:, j], D_prop/2, L_exhaust) 
-            if margin_int_exh < 0: 
-                aero_penalty += -margin_int_exh 
+            aero_penalty += aero_stream_penalty(margin_int_exh, d_cross)
   
     kappa_max = 100.0 
     if sigma_min_W > 1e-6: 
@@ -914,8 +921,7 @@ if __name__ == "__main__":
                         bounds,   
                         args=(spin,), maxiter=args.maxiter, popsize=args.popsize,   
                         init=init_param,   
-                        disp=True, polish=True, workers=args.workers, 
-                        constraints=(nlc,) 
+                        disp=True, polish=False, workers=args.workers
                     )   
                        
                 res = solve_wrapper()   
