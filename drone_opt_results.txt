@@ -1,0 +1,29 @@
+
+==================================================
+FINAL RESULTS FOR ALL TESTED SPINS
+==================================================
+
+--- Result 1/1 --- [INFEASIBLE]
+Spin Array: [ 1. -1.  1. -1.  1. -1.  1. -1.]
+Wrench Score: 0.3506
+
+Positions (r):
+[[-0.0562 -0.1277  0.0707  0.1468  0.2302 -0.0476 -0.0072 -0.0935]
+ [-0.194   0.1005 -0.1666 -0.121  -0.0137  0.229  -0.033  -0.0708]
+ [-0.0904  0.0259 -0.006   0.1049 -0.0883  0.0184 -0.237   0.167 ]]
+
+Orientations (u):
+[[-0.8308 -0.0206 -0.4758  0.0356  0.241  -0.8606 -0.6186 -0.5416]
+ [-0.4148  0.1093 -0.6268 -0.1161 -0.2187  0.0294 -0.7001 -0.0982]
+ [ 0.3711 -0.9938  0.617   0.9926 -0.9456  0.5084  0.3567 -0.8349]]
+
+--- INDEPENDENT VALIDATION ---
+Rotor positions within bounds (+-0.25): True (Max: 0.2370)
+Thrust vectors are unit vectors: True
+Force Matrix Rank: 3 (Expected: 3)
+Wrench Matrix Rank: 6 (Expected: 6)
+Force Singular Values: [2.2677 1.5217 0.7362]
+Scaled Wrench Singular Values: [2.3026 1.7589 1.4523 1.3384 0.6608 0.3506]
+Minimum Physical Clearance: 0.015431 m (Required: >= 0.01 m) -> OK: True
+Strict Feasibility Verified: False
+------------------------------
