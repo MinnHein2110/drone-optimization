@@ -27,7 +27,7 @@ H_motor = 0.04
 m_prop = 0.02   # Mass of propeller (e.g. 20g)   
 m_motor = 0.08  # Mass of motor (e.g. 80g)   
 m_core = 1.0    # Core Mass (e.g. 1kg battery + logic board) 
-m_arm = 0.05    # Mass of arm (e.g. 50g) 
+rho_arm = 0.06  # Linear mass density of arm (e.g. 10mm carbon tube, kg/m)
    
 d_clearance = 0.01   
 COM_TOLERANCE = 0.05   
@@ -278,16 +278,31 @@ def analyze_configuration(x, spin):
 
     r, u = get_vectors(x)   
        
+    # Pre-calculate Arm geometry (needed for mass and collisions)
+    # An arm connects (0,0,0) to r[:, i]. We represent it as a cylinder.
+    # Center of the arm cylinder is r/2.
+    # Axis u_arm is r normalized.
+    # Height H_arm is norm(r).
+    # Radius is 0.01 (10mm).
+    R_arm = 0.01
+    p_arm = r / 2.0
+    H_arm = np.linalg.norm(r, axis=0)
+    u_arm = np.zeros_like(r)
+    for i in range(local_N):
+        if H_arm[i] > 1e-8:
+            u_arm[:, i] = r[:, i] / H_arm[i]
+
     # True COM check 
     # m_core is located at (0,0,0) 
     # rotors (m_prop + m_motor) are located at r[:, i] 
-    # arms (m_arm) are located at r[:, i] / 2 
+    # arms (m_arm_i) are located at r[:, i] / 2
     m_rotor = m_prop + m_motor 
-    total_mass = m_core + local_N * m_rotor + local_N * m_arm 
+    m_arm_i = rho_arm * H_arm
+    total_mass = m_core + local_N * m_rotor + np.sum(m_arm_i)
      
     # Vectorized COM calculation 
     r_sum_rotor = np.sum(r * m_rotor, axis=1) 
-    r_sum_arm = np.sum((r / 2.0) * m_arm, axis=1) 
+    r_sum_arm = np.sum((r / 2.0) * m_arm_i, axis=1)
     com_vector = (r_sum_rotor + r_sum_arm) / total_mass 
     com_dist = np.linalg.norm(com_vector) 
      
@@ -329,30 +344,24 @@ def analyze_configuration(x, spin):
        
     p_prop = r + offset_prop * u   
     p_motor = r - offset_motor * u   
-      
-    # Pre-calculate Arm geometry  
-    # An arm connects (0,0,0) to r[:, i]. We represent it as a cylinder.  
-    # Center of the arm cylinder is r/2.  
-    # Axis u_arm is r normalized.  
-    # Height H_arm is norm(r).  
-    # Radius is 0.01 (10mm).  
-    R_arm = 0.01  
-    p_arm = r / 2.0  
-    H_arm = np.linalg.norm(r, axis=0)  
-    u_arm = np.zeros_like(r)  
-    for i in range(local_N):  
-        if H_arm[i] > 1e-8:  
-            u_arm[:, i] = r[:, i] / H_arm[i]  
               
     # Pre-calculate Aerodynamic Cylinders  
-    # Exhaust cylinder travels from propeller disc outwards in -u direction  
-    # The center of the cylinder is shifted by L_exhaust/2 in the -u direction.  
-    p_exh = p_prop - (L_exhaust / 2.0) * u  
-    u_exh = -u # Technically axis direction doesn't matter for cylinder, but keeping -u for clarity  
-      
     # Intake cylinder travels from propeller disc outwards in +u direction  
     p_int = p_prop + (L_intake / 2.0) * u  
     u_int = u  
+
+    # Exhaust is modeled as two stacked cylinders to represent Vena Contracta (downwash contraction)
+    # 1) Near-field cylinder: from disc to 1 diameter below, full width
+    L_exh_near = min(D_prop, L_exhaust)
+    R_exh_near = D_prop / 2.0
+    p_exh_near = p_prop - (L_exh_near / 2.0) * u
+    u_exh_near = -u
+
+    # 2) Far-field cylinder: from end of near-field to L_exhaust, narrowed width
+    L_exh_far = max(0.0, L_exhaust - L_exh_near)
+    R_exh_far = D_prop / (2.0 * np.sqrt(2))
+    p_exh_far = p_prop - L_exh_near * u - (L_exh_far / 2.0) * u
+    u_exh_far = -u
        
     for i in range(local_N):   
         for j in range(i+1, local_N):   
@@ -460,21 +469,34 @@ def analyze_configuration(x, spin):
                 decay_factor = max(0.0, 1.0 - (dist_to_hit / length))**2 
                 return (-margin) * decay_factor  
   
-            # Exhaust hitting j hardware  
-            margin_exh_prop = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_prop[:, j], u[:, j], D_prop/2, H_prop)  
-            aero_penalty += dist_decay_penalty(margin_exh_prop, p_prop[:, i], p_prop[:, j], L_exhaust)  
-              
-            margin_exh_mot = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_motor[:, j], u[:, j], D_motor/2, H_motor)  
-            aero_penalty += dist_decay_penalty(margin_exh_mot, p_prop[:, i], p_motor[:, j], L_exhaust)  
+            # Exhaust hitting j hardware (check both near and far, take max penalty)
+            # Prop
+            margin_exh_prop_near = cylinder_clearance_SAT(p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_prop[:, j], u[:, j], D_prop/2, H_prop)
+            margin_exh_prop_far = cylinder_clearance_SAT(p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far, p_prop[:, j], u[:, j], D_prop/2, H_prop) if L_exh_far > 0 else 0.0
+            pen_prop = max(dist_decay_penalty(margin_exh_prop_near, p_prop[:, i], p_prop[:, j], L_exhaust),
+                           dist_decay_penalty(margin_exh_prop_far, p_prop[:, i], p_prop[:, j], L_exhaust))
+            aero_penalty += pen_prop
+
+            # Motor
+            margin_exh_mot_near = cylinder_clearance_SAT(p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_motor[:, j], u[:, j], D_motor/2, H_motor)
+            margin_exh_mot_far = cylinder_clearance_SAT(p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far, p_motor[:, j], u[:, j], D_motor/2, H_motor) if L_exh_far > 0 else 0.0
+            pen_mot = max(dist_decay_penalty(margin_exh_mot_near, p_prop[:, i], p_motor[:, j], L_exhaust),
+                          dist_decay_penalty(margin_exh_mot_far, p_prop[:, i], p_motor[:, j], L_exhaust))
+            aero_penalty += pen_mot
               
             # To get accurate distance to the arm, use point-to-line segment shortest distance
             # Arm j connects origin (0,0,0) to motor j (r[:, j])
+            # For exhaust, use p_prop to find the closest point along the arm to the exhaust origin
             t_exh = np.dot(p_prop[:, i], u_arm[:, j])
             t_exh = max(0.0, min(t_exh, H_arm[j]))
             closest_arm_pt_exh = t_exh * u_arm[:, j]
             
-            margin_exh_arm = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_arm[:, j], u_arm[:, j], R_arm, H_arm[j])  
-            aero_penalty += dist_decay_penalty(margin_exh_arm, p_prop[:, i], closest_arm_pt_exh, L_exhaust)  
+            # Arm
+            margin_exh_arm_near = cylinder_clearance_SAT(p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_arm[:, j], u_arm[:, j], R_arm, H_arm[j])
+            margin_exh_arm_far = cylinder_clearance_SAT(p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far, p_arm[:, j], u_arm[:, j], R_arm, H_arm[j]) if L_exh_far > 0 else 0.0
+            pen_arm = max(dist_decay_penalty(margin_exh_arm_near, p_prop[:, i], closest_arm_pt_exh, L_exhaust),
+                          dist_decay_penalty(margin_exh_arm_far, p_prop[:, i], closest_arm_pt_exh, L_exhaust))
+            aero_penalty += pen_arm
               
             # Intake hitting j hardware  
             margin_int_prop = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_prop[:, j], u[:, j], D_prop/2, H_prop)  
@@ -499,23 +521,54 @@ def analyze_configuration(x, spin):
                     return (penetration**2) * (1.0 - 0.5 * d)
                 return 0.0
 
+            # Helper to check two exhausts (which are now split into near/far) against each other
+            def check_split_exhaust(p_A_near, u_A_near, R_A_near, L_A_near, p_A_far, u_A_far, R_A_far, L_A_far,
+                                    p_B_near, u_B_near, R_B_near, L_B_near, p_B_far, u_B_far, R_B_far, L_B_far, d_factor):
+                penalties = []
+                # near vs near
+                penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_near, u_B_near, R_B_near, L_B_near), d_factor))
+                # near vs far
+                if L_B_far > 0:
+                    penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_far, u_B_far, R_B_far, L_B_far), d_factor))
+                # far vs near
+                if L_A_far > 0:
+                    penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_near, u_B_near, R_B_near, L_B_near), d_factor))
+                # far vs far
+                if L_A_far > 0 and L_B_far > 0:
+                    penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_far, u_B_far, R_B_far, L_B_far), d_factor))
+                return max(penalties) if penalties else 0.0
+
+            # Helper to check a split exhaust against a single intake
+            def check_split_vs_single(p_exh_n, u_exh_n, R_exh_n, L_exh_n, p_exh_f, u_exh_f, R_exh_f, L_exh_f,
+                                      p_intake, u_intake, R_intake, L_intake, d_factor):
+                pen1 = aero_stream_penalty(cylinder_clearance_SAT(p_exh_n, u_exh_n, R_exh_n, L_exh_n, p_intake, u_intake, R_intake, L_intake), d_factor)
+                pen2 = aero_stream_penalty(cylinder_clearance_SAT(p_exh_f, u_exh_f, R_exh_f, L_exh_f, p_intake, u_intake, R_intake, L_intake), d_factor) if L_exh_f > 0 else 0.0
+                return max(pen1, pen2)
+
             # Exhaust vs Exhaust 
-            margin_exh_exh = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_exh[:, j], u_exh[:, j], D_prop/2, L_exhaust) 
             d_align = dot3(u[:, i], u[:, j])
-            aero_penalty += aero_stream_penalty(margin_exh_exh, d_align)
+            aero_penalty += check_split_exhaust(
+                p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far,
+                p_exh_near[:, j], u_exh_near[:, j], R_exh_near, L_exh_near, p_exh_far[:, j], u_exh_far[:, j], R_exh_far, L_exh_far,
+                d_align
+            )
                  
             # Intake vs Intake 
             margin_int_int = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_int[:, j], u_int[:, j], D_prop/2, L_intake) 
             aero_penalty += aero_stream_penalty(margin_int_int, d_align)
                  
             # Exhaust vs Intake 
-            margin_exh_int = cylinder_clearance_SAT(p_exh[:, i], u_exh[:, i], D_prop/2, L_exhaust, p_int[:, j], u_int[:, j], D_prop/2, L_intake) 
             d_cross = -dot3(u[:, i], u[:, j])
-            aero_penalty += aero_stream_penalty(margin_exh_int, d_cross)
+            aero_penalty += check_split_vs_single(
+                p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far,
+                p_int[:, j], u_int[:, j], D_prop/2, L_intake, d_cross
+            )
              
             # Intake vs Exhaust (j's exhaust vs i's intake) 
-            margin_int_exh = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_exh[:, j], u_exh[:, j], D_prop/2, L_exhaust) 
-            aero_penalty += aero_stream_penalty(margin_int_exh, d_cross)
+            aero_penalty += check_split_vs_single(
+                p_exh_near[:, j], u_exh_near[:, j], R_exh_near, L_exh_near, p_exh_far[:, j], u_exh_far[:, j], R_exh_far, L_exh_far,
+                p_int[:, i], u_int[:, i], D_prop/2, L_intake, d_cross
+            )
   
     kappa_max = 100.0 
     if sigma_min_W > 1e-6: 
