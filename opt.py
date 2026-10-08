@@ -227,6 +227,48 @@ def ray_intersect_aabb(ro, rd, half_extents):
         return True, t_enter_forward, t_exit  
           
     return False, 0.0, 0.0  
+
+@njit
+def dist_decay_penalty(margin, origin, target, length):
+    if margin >= 0: return 0.0
+    dist_to_hit = np.linalg.norm(target - origin)
+    decay_factor = max(0.0, 1.0 - (dist_to_hit / length))**2
+    return (-margin) * decay_factor
+
+@njit
+def aero_stream_penalty(margin, d, aero_buffer):
+    penetration = -margin - aero_buffer
+    if penetration > 0:
+        return (penetration**2) * (1.0 - 0.5 * d)
+    return 0.0
+
+@njit
+def check_split_exhaust(p_A_near, u_A_near, R_A_near, L_A_near, p_A_far, u_A_far, R_A_far, L_A_far,
+                        p_B_near, u_B_near, R_B_near, L_B_near, p_B_far, u_B_far, R_B_far, L_B_far, d_factor, aero_buffer):
+    pen_nn = aero_stream_penalty(cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_near, u_B_near, R_B_near, L_B_near), d_factor, aero_buffer)
+
+    pen_nf = 0.0
+    if L_B_far > 0:
+        pen_nf = aero_stream_penalty(cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_far, u_B_far, R_B_far, L_B_far), d_factor, aero_buffer)
+
+    pen_fn = 0.0
+    if L_A_far > 0:
+        pen_fn = aero_stream_penalty(cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_near, u_B_near, R_B_near, L_B_near), d_factor, aero_buffer)
+
+    pen_ff = 0.0
+    if L_A_far > 0 and L_B_far > 0:
+        pen_ff = aero_stream_penalty(cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_far, u_B_far, R_B_far, L_B_far), d_factor, aero_buffer)
+
+    return max(pen_nn, pen_nf, pen_fn, pen_ff)
+
+@njit
+def check_split_vs_single(p_exh_n, u_exh_n, R_exh_n, L_exh_n, p_exh_f, u_exh_f, R_exh_f, L_exh_f,
+                          p_intake, u_intake, R_intake, L_intake, d_factor, aero_buffer):
+    pen1 = aero_stream_penalty(cylinder_clearance_SAT(p_exh_n, u_exh_n, R_exh_n, L_exh_n, p_intake, u_intake, R_intake, L_intake), d_factor, aero_buffer)
+    pen2 = 0.0
+    if L_exh_f > 0:
+        pen2 = aero_stream_penalty(cylinder_clearance_SAT(p_exh_f, u_exh_f, R_exh_f, L_exh_f, p_intake, u_intake, R_intake, L_intake), d_factor, aero_buffer)
+    return max(pen1, pen2)
   
 def get_vectors(x):   
     reshaped = x.reshape((-1, 5))   
@@ -459,16 +501,10 @@ def analyze_configuration(x, spin):
               
         # Aerodynamic intra-drone component collisions  
         # We test the air columns of rotor i against the hardware of rotor j  
+        aero_buffer = 0.035
         for j in range(local_N):  
             if i == j: continue # Exclude self  
               
-            # Helper to calculate quadratic distance decay penalty  
-            def dist_decay_penalty(margin, origin, target, length):  
-                if margin >= 0: return 0.0  
-                dist_to_hit = np.linalg.norm(target - origin)  
-                decay_factor = max(0.0, 1.0 - (dist_to_hit / length))**2 
-                return (-margin) * decay_factor  
-  
             # Exhaust hitting j hardware (check both near and far, take max penalty)
             # Prop
             margin_exh_prop_near = cylinder_clearance_SAT(p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_prop[:, j], u[:, j], D_prop/2, H_prop)
@@ -512,62 +548,29 @@ def analyze_configuration(x, spin):
             margin_int_arm = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_arm[:, j], u_arm[:, j], R_arm, H_arm[j])  
             aero_penalty += dist_decay_penalty(margin_int_arm, p_prop[:, i], closest_arm_pt_int, L_intake)  
  
-            aero_buffer = 0.035
-
-            # Helper to calculate aerodynamic stream vs stream penalty
-            def aero_stream_penalty(margin, d):
-                penetration = -margin - aero_buffer
-                if penetration > 0:
-                    return (penetration**2) * (1.0 - 0.5 * d)
-                return 0.0
-
-            # Helper to check two exhausts (which are now split into near/far) against each other
-            def check_split_exhaust(p_A_near, u_A_near, R_A_near, L_A_near, p_A_far, u_A_far, R_A_far, L_A_far,
-                                    p_B_near, u_B_near, R_B_near, L_B_near, p_B_far, u_B_far, R_B_far, L_B_far, d_factor):
-                penalties = []
-                # near vs near
-                penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_near, u_B_near, R_B_near, L_B_near), d_factor))
-                # near vs far
-                if L_B_far > 0:
-                    penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_far, u_B_far, R_B_far, L_B_far), d_factor))
-                # far vs near
-                if L_A_far > 0:
-                    penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_near, u_B_near, R_B_near, L_B_near), d_factor))
-                # far vs far
-                if L_A_far > 0 and L_B_far > 0:
-                    penalties.append(aero_stream_penalty(cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_far, u_B_far, R_B_far, L_B_far), d_factor))
-                return max(penalties) if penalties else 0.0
-
-            # Helper to check a split exhaust against a single intake
-            def check_split_vs_single(p_exh_n, u_exh_n, R_exh_n, L_exh_n, p_exh_f, u_exh_f, R_exh_f, L_exh_f,
-                                      p_intake, u_intake, R_intake, L_intake, d_factor):
-                pen1 = aero_stream_penalty(cylinder_clearance_SAT(p_exh_n, u_exh_n, R_exh_n, L_exh_n, p_intake, u_intake, R_intake, L_intake), d_factor)
-                pen2 = aero_stream_penalty(cylinder_clearance_SAT(p_exh_f, u_exh_f, R_exh_f, L_exh_f, p_intake, u_intake, R_intake, L_intake), d_factor) if L_exh_f > 0 else 0.0
-                return max(pen1, pen2)
-
             # Exhaust vs Exhaust 
             d_align = dot3(u[:, i], u[:, j])
             aero_penalty += check_split_exhaust(
                 p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far,
                 p_exh_near[:, j], u_exh_near[:, j], R_exh_near, L_exh_near, p_exh_far[:, j], u_exh_far[:, j], R_exh_far, L_exh_far,
-                d_align
+                d_align, aero_buffer
             )
                  
             # Intake vs Intake 
             margin_int_int = cylinder_clearance_SAT(p_int[:, i], u_int[:, i], D_prop/2, L_intake, p_int[:, j], u_int[:, j], D_prop/2, L_intake) 
-            aero_penalty += aero_stream_penalty(margin_int_int, d_align)
+            aero_penalty += aero_stream_penalty(margin_int_int, d_align, aero_buffer)
                  
             # Exhaust vs Intake 
             d_cross = -dot3(u[:, i], u[:, j])
             aero_penalty += check_split_vs_single(
                 p_exh_near[:, i], u_exh_near[:, i], R_exh_near, L_exh_near, p_exh_far[:, i], u_exh_far[:, i], R_exh_far, L_exh_far,
-                p_int[:, j], u_int[:, j], D_prop/2, L_intake, d_cross
+                p_int[:, j], u_int[:, j], D_prop/2, L_intake, d_cross, aero_buffer
             )
              
             # Intake vs Exhaust (j's exhaust vs i's intake) 
             aero_penalty += check_split_vs_single(
                 p_exh_near[:, j], u_exh_near[:, j], R_exh_near, L_exh_near, p_exh_far[:, j], u_exh_far[:, j], R_exh_far, L_exh_far,
-                p_int[:, i], u_int[:, i], D_prop/2, L_intake, d_cross
+                p_int[:, i], u_int[:, i], D_prop/2, L_intake, d_cross, aero_buffer
             )
   
     kappa_max = 100.0 
