@@ -30,6 +30,9 @@ d_clearance = 0.01
 COM_TOLERANCE = 0.05
 CONSTRAINT_TOLERANCE = 1e-3
 
+# Weight for gradual aerodynamic interference penalty
+AERO_WEIGHT = 2.5
+
 # Actuator Thrust Bounds (N)
 T_max_fwd = 15.0
 T_max_rev = 10.0
@@ -47,7 +50,7 @@ LIVE_BEST_X = None
 
 
 # =============================================================================
-# 2. Numba-Compiled Geometry, SAT & Wake Helpers
+# 2. Numba-Compiled Geometry, SAT & Gradual Wake Helpers
 # =============================================================================
 @njit(fastmath=True)
 def dot3(a, b):
@@ -255,66 +258,123 @@ def ray_intersect_aabb(ro, rd, half_extents):
     return False, 0.0, 0.0
 
 
+
 @njit
 def closest_pt_on_arm_to_ray(ray_orig, ray_dir, arm_dir, arm_len):
-    """Finds the exact closest point on an arm segment [0, arm_len*arm_dir] to a wake axis ray."""
     b = dot3(ray_dir, arm_dir)
     d = dot3(ray_dir, ray_orig)
     e = dot3(arm_dir, ray_orig)
     denom = 1.0 - b * b
     if denom > 1e-8:
-        t = (b * d - e) / denom
+        t = (e - b * d) / denom
     else:
-        t = -e
+        t = e
     t_clamped = min(max(t, 0.0), arm_len)
     return t_clamped * arm_dir
 
-
-@njit
-def dist_decay_penalty(margin, origin, target, R_target, length):
+@njit(fastmath=True)
+def smooth_aero_decay_penalty(margin, prop_orig, wake_dir, target_pt, R_wake, R_target, length):
+    """
+    Unitless normalized penalty: a full-radius penetration (depth == R_wake) right at
+    the rotor disc (axial_dist == 0) returns 1.0 instead of 0.0635.
+    """
     if margin >= 0.0:
         return 0.0
-    diff = target - origin
-    dist_to_hit = max(0.0, np.sqrt(dot3(diff, diff)) - R_target)
-    decay_factor = max(0.0, 1.0 - (dist_to_hit / length))**2
-    return (-margin) * decay_factor
+    depth = -margin
 
+    diff = target_pt - prop_orig
+    axial_dist = max(0.0, dot3(diff, wake_dir) - R_target)
+    if axial_dist >= length:
+        return 0.0
 
-@njit
-def aero_stream_penalty(margin, d, aero_buffer):
-    penetration = aero_buffer - margin
-    if penetration > 0.0:
-        return penetration * (1.0 - 0.5 * d)
-    return 0.0
+    axial_weight = (1.0 - (axial_dist / length)) ** 2
+    norm_depth = depth / max(R_wake, 1e-4)
 
+    # Unitless quadratic depth (multiplied by 2.0 because wake-on-hardware is severe)
+    return 2.0 * (norm_depth ** 2) * axial_weight
+
+@njit(fastmath=True)
+def stream_pair_decay_penalty(
+    p_A, u_A, R_A, L_A, prop_A, total_L_A,
+    p_B, u_B, R_B, L_B, prop_B, total_L_B,
+    d_factor
+):
+    """
+    Unitless normalized stream-vs-stream penalty: 0.5x base weight relative to hardware hits.
+    Note: dot3(u_A, u_B) automatically equals +dot(u_i, u_j) for same-type streams
+    and -dot(u_i, u_j) for exhaust-vs-intake streams.
+    """
+    margin = cylinder_clearance_SAT(p_A, u_A, R_A, L_A, p_B, u_B, R_B, L_B)
+    if margin >= 0.0:
+        return 0.0
+    depth = -margin
+
+    w = p_A - p_B
+    b = dot3(u_A, u_B)
+    d = dot3(u_A, w)
+    e = dot3(u_B, w)
+    denom = 1.0 - b * b
+
+    if denom > 1e-8:
+        s_c = (b * e - d) / denom
+        t_c = (e - b * d) / denom
+    else:
+        s_c = 0.0
+        t_c = e
+
+    s_c = min(max(s_c, -L_A / 2.0), L_A / 2.0)
+    t_c = min(max(t_c, -L_B / 2.0), L_B / 2.0)
+
+    pt_A = p_A + s_c * u_A
+    pt_B = p_B + t_c * u_B
+
+    s_A = max(0.0, dot3(pt_A - prop_A, u_A))
+    s_B = max(0.0, dot3(pt_B - prop_B, u_B))
+
+    if s_A >= total_L_A or s_B >= total_L_B:
+        return 0.0
+
+    w_A = (1.0 - (s_A / total_L_A)) ** 2
+    w_B = (1.0 - (s_B / total_L_B)) ** 2
+    axial_weight = np.sqrt(w_A * w_B)
+
+    R_avg = 0.5 * (R_A + R_B)
+    norm_depth = depth / max(R_avg, 1e-4)
+
+    align_weight = 1.0 - 0.5 * d_factor
+    return 0.5 * (norm_depth ** 2) * axial_weight * align_weight
 
 @njit
 def check_split_exhaust(
-    p_A_near, u_A_near, R_A_near, L_A_near, p_A_far, u_A_far, R_A_far, L_A_far,
-    p_B_near, u_B_near, R_B_near, L_B_near, p_B_far, u_B_far, R_B_far, L_B_far,
-    d_factor, aero_buffer
+    p_A_near, u_A_near, R_A_near, L_A_near, p_A_far, u_A_far, R_A_far, L_A_far, prop_A, total_L_A,
+    p_B_near, u_B_near, R_B_near, L_B_near, p_B_far, u_B_far, R_B_far, L_B_far, prop_B, total_L_B,
+    d_factor
 ):
-    pen_nn = aero_stream_penalty(
-        cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_near, u_B_near, R_B_near, L_B_near),
-        d_factor, aero_buffer
+    pen_nn = stream_pair_decay_penalty(
+        p_A_near, u_A_near, R_A_near, L_A_near, prop_A, total_L_A,
+        p_B_near, u_B_near, R_B_near, L_B_near, prop_B, total_L_B,
+        d_factor
     )
     pen_nf = 0.0
     if L_B_far > 0.0:
-        pen_nf = aero_stream_penalty(
-            cylinder_clearance_SAT(p_A_near, u_A_near, R_A_near, L_A_near, p_B_far, u_B_far, R_B_far, L_B_far),
-            d_factor, aero_buffer
+        pen_nf = stream_pair_decay_penalty(
+            p_A_near, u_A_near, R_A_near, L_A_near, prop_A, total_L_A,
+            p_B_far, u_B_far, R_B_far, L_B_far, prop_B, total_L_B,
+            d_factor
         )
     pen_fn = 0.0
     if L_A_far > 0.0:
-        pen_fn = aero_stream_penalty(
-            cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_near, u_B_near, R_B_near, L_B_near),
-            d_factor, aero_buffer
+        pen_fn = stream_pair_decay_penalty(
+            p_A_far, u_A_far, R_A_far, L_A_far, prop_A, total_L_A,
+            p_B_near, u_B_near, R_B_near, L_B_near, prop_B, total_L_B,
+            d_factor
         )
     pen_ff = 0.0
     if L_A_far > 0.0 and L_B_far > 0.0:
-        pen_ff = aero_stream_penalty(
-            cylinder_clearance_SAT(p_A_far, u_A_far, R_A_far, L_A_far, p_B_far, u_B_far, R_B_far, L_B_far),
-            d_factor, aero_buffer
+        pen_ff = stream_pair_decay_penalty(
+            p_A_far, u_A_far, R_A_far, L_A_far, prop_A, total_L_A,
+            p_B_far, u_B_far, R_B_far, L_B_far, prop_B, total_L_B,
+            d_factor
         )
     return max(pen_nn, pen_nf, pen_fn, pen_ff)
 
@@ -359,7 +419,6 @@ def _evaluate_geometry_and_inertia_numba(
     local_N = r_T.shape[0]
     R_arm = 0.01
     R_hub = 0.05
-    aero_buffer = 0.0
 
     # 1. Exact 3D Inertia Tensor about true COM (Parallel Axis Theorem)
     J_total = np.zeros((3, 3))
@@ -393,7 +452,7 @@ def _evaluate_geometry_and_inertia_numba(
                 for b in range(3):
                     J_total[a, b] -= c_rod * ua[a] * ua[b] + mass * da[a] * da[b]
 
-    # 2. All-Pairs Hardware & Aerodynamic Wake Collisions
+    # 2. All-Pairs Hardware & Gradual Aerodynamic Wake Collisions
     min_clearance = 1e9
     overlap_penalty = 0.0
     aero_penalty = 0.0
@@ -426,7 +485,7 @@ def _evaluate_geometry_and_inertia_numba(
                 if raw_aa < min_clearance: min_clearance = raw_aa
                 if raw_aa < d_clearance: overlap_penalty += (d_clearance - raw_aa)
 
-        # Central Battery Box Hardware & Wake Occlusion
+        # Central Battery Box Hardware Clearance
         raw_pb = cylinder_aabb_clearance_SAT(p_prop_T[i], u_T[i], D_prop/2.0, H_prop, box_half_extents)
         if raw_pb < min_clearance: min_clearance = raw_pb
         if raw_pb < d_clearance: overlap_penalty += (d_clearance - raw_pb)
@@ -439,20 +498,23 @@ def _evaluate_geometry_and_inertia_numba(
         if hit_arm and H_arm[i] < t_arm_exit:
             overlap_penalty += (t_arm_exit - H_arm[i])
 
-        # Box occlusion: Exhaust (-u) and Bidirectional Intake/Reverse-Exhaust (+u)
+        # Box occlusion: Gradual Exhaust (-u) and Intake/Reverse-Exhaust (+u)
+        r_box_proj = box_proj_radius(box_half_extents, u_T[i])
         m_exh_bn = cylinder_aabb_clearance_SAT(p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, box_half_extents)
-        if m_exh_bn < 0.0: aero_penalty += (-m_exh_bn) * 10.0
-        if L_exh_far > 0.0:
-            m_exh_bf = cylinder_aabb_clearance_SAT(p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, box_half_extents)
-            if m_exh_bf < 0.0: aero_penalty += (-m_exh_bf) * 5.0
+        m_exh_bf = cylinder_aabb_clearance_SAT(p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, box_half_extents) if L_exh_far > 0.0 else 0.0
+        aero_penalty += 2.0 * max(
+            smooth_aero_decay_penalty(m_exh_bn, p_prop_T[i], u_exh_near_T[i], np.zeros(3), R_exh_near, r_box_proj, L_exhaust),
+            smooth_aero_decay_penalty(m_exh_bf, p_prop_T[i], u_exh_far_T[i], np.zeros(3), R_exh_far, r_box_proj, L_exhaust)
+        )
 
         m_int_bn = cylinder_aabb_clearance_SAT(p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, box_half_extents)
-        if m_int_bn < 0.0: aero_penalty += (-m_int_bn) * 10.0
-        if L_int_far > 0.0:
-            m_int_bf = cylinder_aabb_clearance_SAT(p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, box_half_extents)
-            if m_int_bf < 0.0: aero_penalty += (-m_int_bf) * 5.0
+        m_int_bf = cylinder_aabb_clearance_SAT(p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, box_half_extents) if L_int_far > 0.0 else 0.0
+        aero_penalty += 2.0 * max(
+            smooth_aero_decay_penalty(m_int_bn, p_prop_T[i], u_int_near_T[i], np.zeros(3), R_int_near, r_box_proj, L_intake),
+            smooth_aero_decay_penalty(m_int_bf, p_prop_T[i], u_int_far_T[i], np.zeros(3), R_int_far, r_box_proj, L_intake)
+        )
 
-        # Arm-to-Component & Wake-to-Component Collisions
+        # Arm-to-Component & Gradual Wake-to-Component Collisions
         for j in range(local_N):
             if i == j:
                 # 2mm structural mount clearance between arm i and its own tilted propeller disc i
@@ -473,76 +535,76 @@ def _evaluate_geometry_and_inertia_numba(
             m_ep_n = cylinder_clearance_SAT(p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_prop_T[j], u_T[j], D_prop/2.0, H_prop)
             m_ep_f = cylinder_clearance_SAT(p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, p_prop_T[j], u_T[j], D_prop/2.0, H_prop) if L_exh_far > 0.0 else 0.0
             aero_penalty += max(
-                dist_decay_penalty(m_ep_n, p_prop_T[i], p_prop_T[j], D_prop/2.0, L_exhaust),
-                dist_decay_penalty(m_ep_f, p_prop_T[i], p_prop_T[j], D_prop/2.0, L_exhaust)
+                smooth_aero_decay_penalty(m_ep_n, p_prop_T[i], u_exh_near_T[i], p_prop_T[j], R_exh_near, D_prop/2.0, L_exhaust),
+                smooth_aero_decay_penalty(m_ep_f, p_prop_T[i], u_exh_far_T[i], p_prop_T[j], R_exh_far, D_prop/2.0, L_exhaust)
             )
 
             m_em_n = cylinder_clearance_SAT(p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_motor_T[j], u_T[j], D_motor/2.0, H_motor)
             m_em_f = cylinder_clearance_SAT(p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, p_motor_T[j], u_T[j], D_motor/2.0, H_motor) if L_exh_far > 0.0 else 0.0
             aero_penalty += max(
-                dist_decay_penalty(m_em_n, p_prop_T[i], p_motor_T[j], D_motor/2.0, L_exhaust),
-                dist_decay_penalty(m_em_f, p_prop_T[i], p_motor_T[j], D_motor/2.0, L_exhaust)
+                smooth_aero_decay_penalty(m_em_n, p_prop_T[i], u_exh_near_T[i], p_motor_T[j], R_exh_near, D_motor/2.0, L_exhaust),
+                smooth_aero_decay_penalty(m_em_f, p_prop_T[i], u_exh_far_T[i], p_motor_T[j], R_exh_far, D_motor/2.0, L_exhaust)
             )
 
             arm_pt_exh = closest_pt_on_arm_to_ray(p_prop_T[i], u_exh_near_T[i], u_arm_T[j], H_arm[j])
             m_ea_n = cylinder_clearance_SAT(p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_arm_T[j], u_arm_T[j], R_arm, H_arm[j])
             m_ea_f = cylinder_clearance_SAT(p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, p_arm_T[j], u_arm_T[j], R_arm, H_arm[j]) if L_exh_far > 0.0 else 0.0
             aero_penalty += max(
-                dist_decay_penalty(m_ea_n, p_prop_T[i], arm_pt_exh, R_arm, L_exhaust),
-                dist_decay_penalty(m_ea_f, p_prop_T[i], arm_pt_exh, R_arm, L_exhaust)
+                smooth_aero_decay_penalty(m_ea_n, p_prop_T[i], u_exh_near_T[i], arm_pt_exh, R_exh_near, R_arm, L_exhaust),
+                smooth_aero_decay_penalty(m_ea_f, p_prop_T[i], u_exh_far_T[i], arm_pt_exh, R_exh_far, R_arm, L_exhaust)
             )
 
             # Intake / Reverse-Exhaust (+u) hitting j hardware (with Vena Contracta)
             m_ip_n = cylinder_clearance_SAT(p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_prop_T[j], u_T[j], D_prop/2.0, H_prop)
             m_ip_f = cylinder_clearance_SAT(p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, p_prop_T[j], u_T[j], D_prop/2.0, H_prop) if L_int_far > 0.0 else 0.0
             aero_penalty += max(
-                dist_decay_penalty(m_ip_n, p_prop_T[i], p_prop_T[j], D_prop/2.0, L_intake),
-                dist_decay_penalty(m_ip_f, p_prop_T[i], p_prop_T[j], D_prop/2.0, L_intake)
+                smooth_aero_decay_penalty(m_ip_n, p_prop_T[i], u_int_near_T[i], p_prop_T[j], R_int_near, D_prop/2.0, L_intake),
+                smooth_aero_decay_penalty(m_ip_f, p_prop_T[i], u_int_far_T[i], p_prop_T[j], R_int_far, D_prop/2.0, L_intake)
             )
 
             m_im_n = cylinder_clearance_SAT(p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_motor_T[j], u_T[j], D_motor/2.0, H_motor)
             m_im_f = cylinder_clearance_SAT(p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, p_motor_T[j], u_T[j], D_motor/2.0, H_motor) if L_int_far > 0.0 else 0.0
             aero_penalty += max(
-                dist_decay_penalty(m_im_n, p_prop_T[i], p_motor_T[j], D_motor/2.0, L_intake),
-                dist_decay_penalty(m_im_f, p_prop_T[i], p_motor_T[j], D_motor/2.0, L_intake)
+                smooth_aero_decay_penalty(m_im_n, p_prop_T[i], u_int_near_T[i], p_motor_T[j], R_int_near, D_motor/2.0, L_intake),
+                smooth_aero_decay_penalty(m_im_f, p_prop_T[i], u_int_far_T[i], p_motor_T[j], R_int_far, D_motor/2.0, L_intake)
             )
 
             arm_pt_int = closest_pt_on_arm_to_ray(p_prop_T[i], u_int_near_T[i], u_arm_T[j], H_arm[j])
             m_ia_n = cylinder_clearance_SAT(p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_arm_T[j], u_arm_T[j], R_arm, H_arm[j])
             m_ia_f = cylinder_clearance_SAT(p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, p_arm_T[j], u_arm_T[j], R_arm, H_arm[j]) if L_int_far > 0.0 else 0.0
             aero_penalty += max(
-                dist_decay_penalty(m_ia_n, p_prop_T[i], arm_pt_int, R_arm, L_intake),
-                dist_decay_penalty(m_ia_f, p_prop_T[i], arm_pt_int, R_arm, L_intake)
+                smooth_aero_decay_penalty(m_ia_n, p_prop_T[i], u_int_near_T[i], arm_pt_int, R_int_near, R_arm, L_intake),
+                smooth_aero_decay_penalty(m_ia_f, p_prop_T[i], u_int_far_T[i], arm_pt_int, R_int_far, R_arm, L_intake)
             )
 
-            # Stream-vs-Stream Interference (evaluated once per pair: j > i)
+            # Gradual Stream-vs-Stream Interference (evaluated once per pair: j > i)
             if j > i:
                 d_align = dot3(u_T[i], u_T[j])
                 d_cross = -d_align
 
                 # Exhaust vs Exhaust
                 aero_penalty += check_split_exhaust(
-                    p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far,
-                    p_exh_near_T[j], u_exh_near_T[j], R_exh_near, L_exh_near, p_exh_far_T[j], u_exh_far_T[j], R_exh_far, L_exh_far,
-                    d_align, aero_buffer
+                    p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, p_prop_T[i], L_exhaust,
+                    p_exh_near_T[j], u_exh_near_T[j], R_exh_near, L_exh_near, p_exh_far_T[j], u_exh_far_T[j], R_exh_far, L_exh_far, p_prop_T[j], L_exhaust,
+                    d_align
                 )
                 # Intake vs Intake
                 aero_penalty += check_split_exhaust(
-                    p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far,
-                    p_int_near_T[j], u_int_near_T[j], R_int_near, L_int_near, p_int_far_T[j], u_int_far_T[j], R_int_far, L_int_far,
-                    d_align, aero_buffer
+                    p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, p_prop_T[i], L_intake,
+                    p_int_near_T[j], u_int_near_T[j], R_int_near, L_int_near, p_int_far_T[j], u_int_far_T[j], R_int_far, L_int_far, p_prop_T[j], L_intake,
+                    d_align
                 )
                 # Exhaust i vs Intake j
                 aero_penalty += check_split_exhaust(
-                    p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far,
-                    p_int_near_T[j], u_int_near_T[j], R_int_near, L_int_near, p_int_far_T[j], u_int_far_T[j], R_int_far, L_int_far,
-                    d_cross, aero_buffer
+                    p_exh_near_T[i], u_exh_near_T[i], R_exh_near, L_exh_near, p_exh_far_T[i], u_exh_far_T[i], R_exh_far, L_exh_far, p_prop_T[i], L_exhaust,
+                    p_int_near_T[j], u_int_near_T[j], R_int_near, L_int_near, p_int_far_T[j], u_int_far_T[j], R_int_far, L_int_far, p_prop_T[j], L_intake,
+                    d_cross
                 )
                 # Exhaust j vs Intake i
                 aero_penalty += check_split_exhaust(
-                    p_exh_near_T[j], u_exh_near_T[j], R_exh_near, L_exh_near, p_exh_far_T[j], u_exh_far_T[j], R_exh_far, L_exh_far,
-                    p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far,
-                    d_cross, aero_buffer
+                    p_exh_near_T[j], u_exh_near_T[j], R_exh_near, L_exh_near, p_exh_far_T[j], u_exh_far_T[j], R_exh_far, L_exh_far, p_prop_T[j], L_exhaust,
+                    p_int_near_T[i], u_int_near_T[i], R_int_near, L_int_near, p_int_far_T[i], u_int_far_T[i], R_int_far, L_int_far, p_prop_T[i], L_intake,
+                    d_cross
                 )
 
     return J_total, min_clearance, overlap_penalty, aero_penalty
@@ -639,8 +701,7 @@ def analyze_configuration(x, spin):
     else:
         rank_violation = 1000.0
 
-    # 42-State 6-DOF Omnidirectional Hover + Attitude Control Torque Check
-    # Tests all 6 hover orientations (+/- X, Y, Z) with 0 torque AND with +/-1 Nm roll/pitch/yaw torques
+    # 42-State 6-DOF Omnidirectional Hover + Attitude Control Torque Check (Smooth Evaluation)
     g = 9.81
     hover_forces = g * np.vstack((np.eye(3), -np.eye(3)))
     unit_torques = np.vstack((np.eye(3), -np.eye(3)))
@@ -654,41 +715,40 @@ def analyze_configuration(x, spin):
     W_tests = np.array(W_tests_list)  # Shape: (42, 6)
 
     hover_penalty = 0.0
-    max_geom_viol = max(overlap_penalty, aero_penalty, com_penalty)
-    if max_geom_viol > 0.015:
-        hover_penalty = float(len(W_tests)) + (max_geom_viol * 100.0)
-    else:
-        W_max_pos = np.sum(np.maximum(A_W * T_max_fwd, -A_W * T_max_rev), axis=1)
-        W_max_neg = np.sum(np.minimum(A_W * T_max_fwd, -A_W * T_max_rev), axis=1)
-        A_W_pinv = np.linalg.pinv(A_W)
+    W_max_pos = np.sum(np.maximum(A_W * T_max_fwd, -A_W * T_max_rev), axis=1)
+    W_max_neg = np.sum(np.minimum(A_W * T_max_fwd, -A_W * T_max_rev), axis=1)
+    A_W_pinv = np.linalg.pinv(A_W)
 
-        T_pinv_all = A_W_pinv @ W_tests.T
-        res_err_all = np.max(np.abs(A_W @ T_pinv_all - W_tests.T), axis=0)
+    T_pinv_all = A_W_pinv @ W_tests.T
+    res_err_all = np.max(np.abs(A_W @ T_pinv_all - W_tests.T), axis=0)
 
-        c = np.zeros(local_N)
-        for k in range(len(W_tests)):
-            w_req = W_tests[k]
-            pos_excess = np.maximum(0.0, w_req - W_max_pos)
-            neg_excess = np.maximum(0.0, W_max_neg - w_req)
-            if np.any(pos_excess > 1e-6) or np.any(neg_excess > 1e-6):
-                hover_penalty += 1.0 + float(np.sum(pos_excess + neg_excess))
-                continue
+    c = np.zeros(local_N)
+    for k in range(len(W_tests)):
+        w_req = W_tests[k]
+        pos_excess = np.maximum(0.0, w_req - W_max_pos)
+        neg_excess = np.maximum(0.0, W_max_neg - w_req)
+        if np.any(pos_excess > 1e-6) or np.any(neg_excess > 1e-6):
+            hover_penalty += float(np.sum(pos_excess + neg_excess))
+            continue
 
-            T_pinv = T_pinv_all[:, k]
-            if res_err_all[k] <= 1e-5 and np.all((T_pinv >= -T_max_rev - 1e-6) & (T_pinv <= T_max_fwd + 1e-6)):
-                continue
+        T_pinv = T_pinv_all[:, k]
+        if res_err_all[k] <= 1e-5 and np.all((T_pinv >= -T_max_rev - 1e-6) & (T_pinv <= T_max_fwd + 1e-6)):
+            continue
 
-            res = linprog(c, A_eq=A_W, b_eq=w_req, bounds=(-T_max_rev, T_max_fwd), method='highs')
-            if not res.success:
-                over_fwd = np.maximum(0.0, T_pinv - T_max_fwd)
-                over_rev = np.maximum(0.0, -T_max_rev - T_pinv)
-                hover_penalty += 1.0 + 0.1 * float(np.sum(over_fwd + over_rev))
+        res = linprog(c, A_eq=A_W, b_eq=w_req, bounds=(-T_max_rev, T_max_fwd), method='highs')
+        if not res.success:
+            over_fwd = np.maximum(0.0, T_pinv - T_max_fwd)
+            over_rev = np.maximum(0.0, -T_max_rev - T_pinv)
+            hover_penalty += 0.1 * float(np.sum(over_fwd + over_rev))
+
+    net_score = composite_score - (AERO_WEIGHT * aero_penalty)
 
     return {
         "sigma_min_W": sigma_min_W,
         "sigma_min_F": sigma_min_F,
         "sigma_min_M": sigma_min_M,
         "composite_score": composite_score,
+        "net_score": net_score,
         "s_W": s_W,
         "s_F": s_F,
         "s_M": s_M,
@@ -700,10 +760,10 @@ def analyze_configuration(x, spin):
         "hover_penalty": hover_penalty,
         "is_feasible": (
             (overlap_penalty <= CONSTRAINT_TOLERANCE) and
-            (aero_penalty <= CONSTRAINT_TOLERANCE) and
             (com_penalty <= CONSTRAINT_TOLERANCE) and
             (rank_violation <= CONSTRAINT_TOLERANCE) and
-            (hover_penalty <= CONSTRAINT_TOLERANCE)
+            (hover_penalty <= CONSTRAINT_TOLERANCE) and
+            (aero_penalty <= 0.25)  # Allows minor downstream grazing, blocks direct prop-wash hits
         )
     }
 
@@ -748,16 +808,16 @@ def objective_function(x, spin):
     analysis = analyze_configuration(x, spin)
 
     if not analysis["is_feasible"]:
-        total_penalty = (
-            analysis["overlap_penalty"] +
-            analysis["aero_penalty"] +
-            analysis["com_penalty"] +
-            analysis["rank_violation"] +
-            analysis["hover_penalty"]
+        hard_penalty = (
+            analysis["overlap_penalty"] * 50.0 +
+            analysis["com_penalty"] * 20.0 +
+            analysis["rank_violation"] * 1.0 +
+            analysis["hover_penalty"] * 2.0
         )
-        return 1000.0 + (total_penalty * 1000.0) - (0.1 * analysis["composite_score"])
+        return 100.0 + hard_penalty + (AERO_WEIGHT * analysis["aero_penalty"]) - (0.2 * analysis["composite_score"])
 
-    return -analysis["composite_score"]
+    # Once physically valid and hover-capable, maximize wrench score while minimizing gradual wake overlap
+    return -analysis["composite_score"] + (AERO_WEIGHT * analysis["aero_penalty"])
 
 
 def de_callback(xk, convergence=0.0):
@@ -897,13 +957,15 @@ def validate_and_report(res_x, spin, f=None):
     output(f"Scaled Torque Singular Values:   {np.round(analysis['s_M'], 4)}")
     output(f"Combined Wrench Singular Values: {np.round(analysis['s_W'], 4)}")
     output(f"Composite Optimization Score:    {analysis['composite_score']:.4f}")
+    output(f"Gradual Aero Wake Penalty:       {analysis['aero_penalty']:.6f}")
+    output(f"Net Score (Composite - Aero):    {analysis['net_score']:.4f}")
 
     output(
         f"Minimum Physical Clearance: {analysis['min_clearance']:.6f} m "
         f"(Required: >= {d_clearance} m) -> OK: "
         f"{analysis['min_clearance'] >= d_clearance - 1e-5 or analysis['overlap_penalty'] < 1e-8}"
     )
-    output(f"Strict 42-State Feasibility Verified: {analysis['is_feasible']}")
+    output(f"Strict 42-State Hardware & Hover Feasibility: {analysis['is_feasible']}")
     output("------------------------------\n")
 
 
@@ -924,7 +986,7 @@ if __name__ == "__main__":
     parser.add_argument('--maxiter', type=int, default=1000)
     parser.add_argument('--popsize', type=int, default=15)
     parser.add_argument('--fast', action='store_true', help='Force 1 run, maxiter=100, popsize=15 for fast testing')
-    parser.add_argument('--workers', type=int, default=-1)
+    parser.add_argument('--workers', type=int, default=-1, help='Number of parallel workers (Default 1 avoids Numba JIT multiprocessing locks)')
     parser.add_argument('--runs', type=int, default=3, help='Number of independent optimization runs to avoid local optima')
     parser.add_argument('--N', type=int, default=8, help='Number of rotors (if spin-pattern is not provided)')
     parser.add_argument('--spin-pattern', type=str, default=None, help='Comma separated spin pattern (e.g. 1,1,1,1,-1,-1,-1,-1). Overrides N.')
@@ -980,9 +1042,16 @@ if __name__ == "__main__":
     else:
         num_runs = args.runs
 
+    # Pre-warm Numba JIT compilation in the main process before optimization starts
+    print("Warming up Numba JIT compilation...")
+    dummy_x = np.full(N * 5, 0.15)
+    dummy_spin = np.ones(N)
+    _ = objective_function(dummy_x, dummy_spin)
+    print("Numba JIT warm-up complete.")
+
     print(f"Testing {len(combs)} spin configuration(s).")
 
-    overall_best_composite = float('-inf')
+    overall_best_net = float('-inf')
     overall_best_spin = None
     overall_best_res = None
 
@@ -1002,6 +1071,7 @@ if __name__ == "__main__":
 
             print(f"Performing {num_runs} independent optimization run(s) for this spin...")
 
+            spin_best_net = float('-inf')
             spin_best_composite = float('-inf')
             spin_best_score = float('-inf')
             spin_best_res = None
@@ -1070,6 +1140,8 @@ if __name__ == "__main__":
                         args=(spin,),
                         maxiter=args.maxiter,
                         popsize=args.popsize,
+                        mutation=(0.5, 1.5),
+                        recombination=0.8,
                         init=init_param,
                         callback=de_callback,
                         disp=True,
@@ -1100,32 +1172,34 @@ if __name__ == "__main__":
                 print(
                     f"  Wrench Score (sigma_min_W): {analysis['sigma_min_W']:.4f} | "
                     f"Composite Score: {analysis['composite_score']:.4f} | "
+                    f"Aero Penalty: {analysis['aero_penalty']:.4f} | "
                     f"Feasible: {analysis['is_feasible']}"
                 )
                 if not analysis['is_feasible']:
                     print(
-                        f"    Violations -> Overlap: {analysis['overlap_penalty']:.2e}, "
-                        f"Aero: {analysis['aero_penalty']:.2e}, COM: {analysis['com_penalty']:.2e}, "
+                        f"    Hard Violations -> Overlap: {analysis['overlap_penalty']:.2e}, "
+                        f"COM: {analysis['com_penalty']:.2e}, "
                         f"Rank: {analysis['rank_violation']:.2f}, Hover: {analysis['hover_penalty']:.2f}"
                     )
 
-                if analysis['is_feasible'] and analysis['composite_score'] > spin_best_composite:
+                if analysis['is_feasible'] and analysis['net_score'] > spin_best_net:
+                    spin_best_net = analysis['net_score']
                     spin_best_composite = analysis['composite_score']
                     spin_best_score = analysis['sigma_min_W']
                     spin_best_res = res
 
-                if analysis['is_feasible'] and analysis['composite_score'] > overall_best_composite:
-                    overall_best_composite = analysis['composite_score']
+                if analysis['is_feasible'] and analysis['net_score'] > overall_best_net:
+                    overall_best_net = analysis['net_score']
                     overall_best_spin = spin
                     overall_best_res = res
 
                 if not analysis['is_feasible']:
                     total_penalty = (
-                        analysis['overlap_penalty'] +
-                        analysis['aero_penalty'] +
-                        analysis['com_penalty'] +
-                        analysis['rank_violation'] +
-                        analysis['hover_penalty']
+                        analysis['overlap_penalty'] * 50.0 +
+                        analysis['com_penalty'] * 20.0 +
+                        analysis['rank_violation'] * 1.0 +
+                        analysis['hover_penalty'] * 2.0 +
+                        AERO_WEIGHT * analysis['aero_penalty']
                     )
                     if total_penalty < least_bad_penalty:
                         least_bad_penalty = total_penalty
@@ -1161,8 +1235,8 @@ if __name__ == "__main__":
                 spin_best_res = recovered_res
                 spin_best_score = recovered_analysis['sigma_min_W']
                 spin_best_composite = recovered_analysis['composite_score']
-                if spin_best_composite > overall_best_composite:
-                    overall_best_composite = spin_best_composite
+                if recovered_analysis['net_score'] > overall_best_net:
+                    overall_best_net = recovered_analysis['net_score']
                     overall_best_spin = spin
                     overall_best_res = recovered_res
             else:
