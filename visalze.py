@@ -1,216 +1,280 @@
-import numpy as np
-import plotly.graph_objects as go
-import webbrowser
+import argparse
 import os
+import webbrowser
+
+import numpy as np
 
 # =============================================================================
-# 1. Optimal Configuration Data (From Optimizer Output)
+# 1. Optimizer Results (paste new results here)
 # =============================================================================
 spin = np.array([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
-wrench_score = 0.5989
+wrench_score = 0.7712        # sigma_min_W
+composite_score = 1.1661
+min_clearance_mm = 19.495
 
 r = np.array([
-    [ 7.380e-02,  2.150e-02, -1.789e-01,  1.020e-01,  1.811e-01, -2.233e-01,  6.000e-04, -3.940e-02],
-    [ 1.820e-01, -1.836e-01,  9.800e-02, -1.169e-01,  6.620e-02, -5.890e-02, -2.000e-04, -8.600e-03],
-    [-2.250e-02,  1.594e-01,  1.299e-01, -1.165e-01,  1.363e-01,  6.380e-02, -2.482e-01,  2.074e-01]
+    [ 0.1377, -0.0542, -0.1863,  0.0320,  0.1030, -0.0251, -0.1107, -0.0161],
+    [ 0.0268,  0.0683, -0.0426, -0.1003, -0.0109,  0.1091, -0.0259, -0.1751],
+    [ 0.0710,  0.1855,  0.0411,  0.0902, -0.1227, -0.0495, -0.1326, -0.0675],
 ])
 
 u = np.array([
-    [-0.3806, -0.3012,  0.0166,  0.9993,  0.6387, -0.3161,  0.0161, -0.9344],
-    [ 0.2027, -0.3815,  0.1536,  0.0044,  0.7428,  0.7642, -0.9988, -0.2966],
-    [ 0.9023,  0.8739,  0.9880,  0.0374, -0.2009, -0.5622, -0.0472, -0.1974]
+    [-0.2795,  0.7907,  0.2419, -0.4829,  0.8350, -0.0468, -0.3629,  0.9137],
+    [ 0.9564,  0.6092, -0.5159,  0.2188, -0.0026, -0.1136,  0.8964,  0.1671],
+    [-0.0842, -0.0602,  0.8218,  0.8479,  0.5503, -0.9924,  0.2546, -0.3706],
 ])
+# The printed values are rounded to 4 decimals, so re-normalise the directions.
+u = u / np.linalg.norm(u, axis=0)
 
-# Hardware Dimensions
-N = 8
-D_prop = 0.127
-H_prop = 0.01
-D_motor = 0.05
-H_motor = 0.04
-m_prop = 0.02
-m_motor = 0.08
-box_dims = np.array([0.10, 0.06, 0.08])
-L_exhaust = 0.20  # Length of downwash column
-L_intake = 0.08   # Length of suction intake column
+# =============================================================================
+# 2. Hardware Parameters (must match opt.py)
+# =============================================================================
+N = r.shape[1]
 BOUND = 0.25
 
-# Centers of mass offsets
-D_centers = (H_prop / 2.0) + (H_motor / 2.0)
+D_prop, H_prop = 0.127, 0.01
+D_motor, H_motor = 0.05, 0.04
+m_prop, m_motor, m_core = 0.02, 0.08, 1.0
+rho_arm = 0.06
+R_arm = 0.01   # arm radius used for collisions in opt.py (-> 20 mm diameter tube)
+box_dims = np.array([0.10, 0.06, 0.08])
+
+T_max_fwd, T_max_rev = 15.0, 10.0
+L_exhaust = 0.25
+L_intake = L_exhaust * np.sqrt(T_max_rev / T_max_fwd)
+
+# Prop / motor centres (same offsets as analyze_configuration)
+D_centers = H_prop / 2.0 + H_motor / 2.0
 offset_prop = (m_motor / (m_prop + m_motor)) * D_centers
 offset_motor = (m_prop / (m_prop + m_motor)) * D_centers
-
 p_prop = r + offset_prop * u
 p_motor = r - offset_motor * u
 
+# Arms run from the box centre to the motor centre (as in the optimizer)
+p_arm = p_motor / 2.0
+H_arm = np.linalg.norm(p_motor, axis=0)
+m_arm = rho_arm * H_arm
+
+# Centre of mass (core + rotors + arms)
+m_rotor = m_prop + m_motor
+total_mass = m_core + N * m_rotor + m_arm.sum()
+com = (np.sum(r * m_rotor, axis=1) + np.sum(p_arm * m_arm, axis=1)) / total_mass
+
+# Two-stage wake columns: a full-radius near field and a contracted far field
+def wake_stages(L_total):
+    L_near = min(D_prop, L_total)
+    L_far = max(0.0, L_total - L_near)
+    return L_near, L_far
+
+R_near = D_prop / 2.0
+R_far = D_prop / (2.0 * np.sqrt(2.0))
+L_exh_near, L_exh_far = wake_stages(L_exhaust)
+L_int_near, L_int_far = wake_stages(L_intake)
+
+
 # =============================================================================
-# 2. Geometric Mesh Helper Functions
+# 3. Mesh Helpers
 # =============================================================================
-def get_cylinder_mesh(center, axis, radius, height, n_angles=24):
-    """Generates 3D mesh vertices and triangle indices for a cylinder."""
+def get_cylinder_mesh(center, axis, radius, height, n_angles=28, caps=True):
+    """Vertices + triangles for a cylinder centred on `center` along `axis`."""
     axis = axis / np.linalg.norm(axis)
-    ref = np.array([0, 0, 1]) if abs(axis[2]) < 0.9 else np.array([1, 0, 0])
+    ref = np.array([0.0, 0.0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
     v1 = np.cross(axis, ref)
     v1 /= np.linalg.norm(v1)
     v2 = np.cross(axis, v1)
-    
-    angles = np.linspace(0, 2 * np.pi, n_angles, endpoint=False)
-    circle_x = np.cos(angles)
-    circle_y = np.sin(angles)
-    
-    p_bot = center - (height / 2.0) * axis
-    p_top = center + (height / 2.0) * axis
-    
-    bot_ring = p_bot[:, None] + radius * (v1[:, None] * circle_x + v2[:, None] * circle_y)
-    top_ring = p_top[:, None] + radius * (v1[:, None] * circle_x + v2[:, None] * circle_y)
-    
-    verts = np.hstack([bot_ring, top_ring]).T
-    
-    faces_i, faces_j, faces_k = [], [], []
-    for idx in range(n_angles):
-        next_idx = (idx + 1) % n_angles
-        b1, b2 = idx, next_idx
-        t1, t2 = idx + n_angles, next_idx + n_angles
-        faces_i.extend([b1, b1])
-        faces_j.extend([b2, t2])
-        faces_k.extend([t2, t1])
-        
-    return verts[:, 0], verts[:, 1], verts[:, 2], faces_i, faces_j, faces_k
 
-def get_box_mesh(center, dims):
-    """Generates 3D mesh vertices and triangle indices for an aligned box."""
-    hx, hy, hz = dims / 2.0
-    x_c, y_c, z_c = center
-    x = [x_c - hx, x_c + hx, x_c + hx, x_c - hx, x_c - hx, x_c + hx, x_c + hx, x_c - hx]
-    y = [y_c - hy, y_c - hy, y_c + hy, y_c + hy, y_c - hy, y_c - hy, y_c + hy, y_c + hy]
-    z = [z_c - hz, z_c - hz, z_c - hz, z_c - hz, z_c + hz, z_c + hz, z_c + hz, z_c + hz]
-    i = [7, 0, 0, 0, 4, 4, 6, 6, 4, 0, 3, 2]
-    j = [3, 4, 1, 2, 5, 6, 5, 2, 0, 1, 6, 3]
-    k = [0, 7, 2, 3, 6, 7, 1, 1, 5, 5, 7, 6]
-    return x, y, z, i, j, k
+    ang = np.linspace(0.0, 2.0 * np.pi, n_angles, endpoint=False)
+    ring = radius * (np.outer(np.cos(ang), v1) + np.outer(np.sin(ang), v2))
+    bot_c = center - (height / 2.0) * axis
+    top_c = center + (height / 2.0) * axis
+    verts = np.vstack([bot_c + ring, top_c + ring])      # 0..n-1 bottom, n..2n-1 top
+
+    I, J, K = [], [], []
+    for a in range(n_angles):
+        b = (a + 1) % n_angles
+        I += [a, a]
+        J += [b, n_angles + b]
+        K += [n_angles + b, n_angles + a]
+
+    if caps:
+        verts = np.vstack([verts, bot_c, top_c])
+        c_bot, c_top = 2 * n_angles, 2 * n_angles + 1
+        for a in range(n_angles):
+            b = (a + 1) % n_angles
+            I += [c_bot, c_top]
+            J += [b, n_angles + a]
+            K += [a, n_angles + b]
+
+    return verts[:, 0], verts[:, 1], verts[:, 2], I, J, K
+
+
+def get_box_mesh(dims):
+    """Axis-aligned box centred at the origin."""
+    hx, hy, hz = np.asarray(dims) / 2.0
+    x = [-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx]
+    y = [-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy]
+    z = [-hz, -hz, -hz, -hz,  hz,  hz,  hz,  hz]
+    tris = [
+        (0, 1, 2), (0, 2, 3),   # bottom
+        (4, 5, 6), (4, 6, 7),   # top
+        (0, 1, 5), (0, 5, 4),   # -y
+        (1, 2, 6), (1, 6, 5),   # +x
+        (2, 3, 7), (2, 7, 6),   # +y
+        (3, 0, 4), (3, 4, 7),   # -x
+    ]
+    i, j, k = zip(*tris)
+    return x, y, z, list(i), list(j), list(k)
+
 
 # =============================================================================
-# 3. Assemble 3D Scene
+# 4. Scene
 # =============================================================================
-fig = go.Figure()
+def build_figure():
+    import plotly.graph_objects as go
 
-# 1. Central Avionics/Battery Box
-bx, by, bz, bi, bj, bk = get_box_mesh(np.zeros(3), box_dims)
-fig.add_trace(go.Mesh3d(
-    x=bx, y=by, z=bz, i=bi, j=bj, k=bk,
-    color='goldenrod', opacity=0.85, name='Chassis (Battery/FC)',
-    legendgroup='chassis', showlegend=True
-))
+    fig = go.Figure()
 
-# 2. Structural Arms (Chassis to Rotor Hubs)
-for k in range(N):
+    # Battery box
+    bx, by, bz, bi, bj, bk = get_box_mesh(box_dims)
+    fig.add_trace(go.Mesh3d(
+        x=bx, y=by, z=bz, i=bi, j=bj, k=bk,
+        color='goldenrod', opacity=0.85, flatshading=True,
+        name='Battery / FC box', legendgroup='box', showlegend=True,
+        hoverinfo='name',
+    ))
+
+    # Centre of mass and box centre
     fig.add_trace(go.Scatter3d(
-        x=[0, r[0, k]], y=[0, r[1, k]], z=[0, r[2, k]],
-        mode='lines', line=dict(color='dimgray', width=7),
-        name='Carbon Arms', legendgroup='arms',
-        showlegend=(k == 0), hoverinfo='skip'
+        x=[com[0]], y=[com[1]], z=[com[2]], mode='markers',
+        marker=dict(size=7, color='black', symbol='diamond'),
+        name=f'COM ({np.linalg.norm(com) * 1000:.1f} mm off centre)',
+    ))
+    fig.add_trace(go.Scatter3d(
+        x=[0], y=[0], z=[0], mode='markers',
+        marker=dict(size=4, color='white', line=dict(color='black', width=2)),
+        name='Box centre', hoverinfo='skip',
     ))
 
-# 3. Propeller Discs, Motors, and Aerodynamic Streams
-added_cw_legend = False
-added_ccw_legend = False
+    # Arms: box centre -> motor centre, drawn at the real collision radius
+    for k in range(N):
+        ax, ay, az, ai, aj, ak = get_cylinder_mesh(p_arm[:, k], p_motor[:, k] / H_arm[k], R_arm, H_arm[k], n_angles=16)
+        fig.add_trace(go.Mesh3d(
+            x=ax, y=ay, z=az, i=ai, j=aj, k=ak, color='dimgray', opacity=1.0,
+            name=f'Carbon arms (r = {R_arm * 1000:.0f} mm)', legendgroup='arms',
+            showlegend=(k == 0), hoverinfo='skip',
+        ))
 
-for k in range(N):
-    is_cw = spin[k] > 0
-    prop_color = '#1f77b4' if is_cw else '#d62728'
-    prop_label = 'CW Propeller' if is_cw else 'CCW Propeller'
-    
-    show_prop = False
-    if is_cw and not added_cw_legend:
-        show_prop = True
-        added_cw_legend = True
-    elif not is_cw and not added_ccw_legend:
-        show_prop = True
-        added_ccw_legend = True
+    shown = {'CW': False, 'CCW': False}
+    for k in range(N):
+        uk = u[:, k]
+        is_cw = spin[k] > 0
+        tag = 'CW' if is_cw else 'CCW'
+        color = '#1f77b4' if is_cw else '#d62728'
 
-    # Propeller Disc Mesh
-    px, py, pz, pi, pj, pk = get_cylinder_mesh(p_prop[:, k], u[:, k], D_prop / 2.0, H_prop)
-    fig.add_trace(go.Mesh3d(
-        x=px, y=py, z=pz, i=pi, j=pj, k=pk,
-        color=prop_color, opacity=0.9, name=prop_label,
-        legendgroup=prop_label, showlegend=show_prop
+        # Propeller disc
+        px, py, pz, pi, pj, pk = get_cylinder_mesh(p_prop[:, k], uk, D_prop / 2.0, H_prop)
+        fig.add_trace(go.Mesh3d(
+            x=px, y=py, z=pz, i=pi, j=pj, k=pk, color=color, opacity=0.9,
+            name=f'{tag} propeller', legendgroup=f'prop_{tag}',
+            showlegend=not shown[tag], hovertext=f'Rotor {k + 1} ({tag})', hoverinfo='text',
+        ))
+        shown[tag] = True
+
+        # Motor can
+        mx, my, mz, mi, mj, mk = get_cylinder_mesh(p_motor[:, k], uk, D_motor / 2.0, H_motor)
+        fig.add_trace(go.Mesh3d(
+            x=mx, y=my, z=mz, i=mi, j=mj, k=mk, color='#2ca02c', opacity=0.95,
+            name='Motors', legendgroup='motors', showlegend=(k == 0), hoverinfo='skip',
+        ))
+
+        # Rotor label
+        fig.add_trace(go.Scatter3d(
+            x=[p_prop[0, k]], y=[p_prop[1, k]], z=[p_prop[2, k]],
+            mode='text', text=[str(k + 1)], textfont=dict(size=14, color='black'),
+            showlegend=False, hoverinfo='skip',
+        ))
+
+        # Wake columns (exhaust = -u, intake = +u); near field then contracted far field
+        def wake(sign, L_near, L_far, name, color_w, opacity, group):
+            start = H_prop / 2.0
+            c_near = p_prop[:, k] + sign * (start + L_near / 2.0) * uk
+            x, y, z, i, j, kk = get_cylinder_mesh(c_near, uk, R_near, L_near, caps=False)
+            fig.add_trace(go.Mesh3d(
+                x=x, y=y, z=z, i=i, j=j, k=kk, color=color_w, opacity=opacity,
+                name=name, legendgroup=group, showlegend=(k == 0), hoverinfo='skip',
+            ))
+            if L_far > 0.0:
+                c_far = p_prop[:, k] + sign * (start + L_near + L_far / 2.0) * uk
+                x, y, z, i, j, kk = get_cylinder_mesh(c_far, uk, R_far, L_far, caps=False)
+                fig.add_trace(go.Mesh3d(
+                    x=x, y=y, z=z, i=i, j=j, k=kk, color=color_w, opacity=opacity * 0.7,
+                    name=name, legendgroup=group, showlegend=False, hoverinfo='skip',
+                ))
+
+        wake(-1.0, L_exh_near, L_exh_far, 'Exhaust wake (-u)', '#ff7f0e', 0.16, 'exhaust')
+        wake(+1.0, L_int_near, L_int_far, 'Intake / reverse wake (+u)', '#17becf', 0.14, 'intake')
+
+    # Thrust vectors
+    arrow = 0.07
+    fig.add_trace(go.Cone(
+        x=p_prop[0] + u[0] * arrow, y=p_prop[1] + u[1] * arrow, z=p_prop[2] + u[2] * arrow,
+        u=u[0], v=u[1], w=u[2], sizemode='absolute', sizeref=arrow * 0.7,
+        colorscale=[[0, '#00c800'], [1, '#00c800']], showscale=False,
+        name='Thrust vector (+u)', hoverinfo='skip',
     ))
-    
-    # Motor Can Mesh
-    mx, my, mz, mi, mj, mk = get_cylinder_mesh(p_motor[:, k], u[:, k], D_motor / 2.0, H_motor)
-    fig.add_trace(go.Mesh3d(
-        x=mx, y=my, z=mz, i=mi, j=mj, k=mk,
-        color='#2ca02c', opacity=0.95, name='Motor Stator',
-        legendgroup='motors', showlegend=(k == 0)
+
+    # Radial bound sphere
+    phi = np.linspace(0, np.pi, 30)
+    th = np.linspace(0, 2 * np.pi, 60)
+    fig.add_trace(go.Surface(
+        x=BOUND * np.outer(np.sin(phi), np.cos(th)),
+        y=BOUND * np.outer(np.sin(phi), np.sin(th)),
+        z=BOUND * np.outer(np.cos(phi), np.ones_like(th)),
+        opacity=0.06, colorscale=[[0, 'gray'], [1, 'gray']], showscale=False,
+        name=f'{int(BOUND * 1000)} mm bound', hoverinfo='skip', showlegend=True,
     ))
 
-    # Downwash Exhaust Column (-u direction)
-    exh_center = p_prop[:, k] - (L_exhaust / 2.0) * u[:, k]
-    ex, ey, ez, ei, ej, ek = get_cylinder_mesh(exh_center, u[:, k], D_prop / 2.0, L_exhaust)
-    fig.add_trace(go.Mesh3d(
-        x=ex, y=ey, z=ez, i=ei, j=ej, k=ek,
-        color='#ff7f0e', opacity=0.18, name='Exhaust Downwash (-u)',
-        legendgroup='exhaust', showlegend=(k == 0)
-    ))
+    spin_txt = ",".join("+1" if s > 0 else "-1" for s in spin)
+    fig.update_layout(
+        title=dict(
+            text=(f"<b>Omnidirectional {N}-Rotor Layout</b><br>"
+                  f"Spin [{spin_txt}] | σ_min,W = {wrench_score:.4f} | "
+                  f"Composite = {composite_score:.4f} | Min clearance = {min_clearance_mm:.2f} mm"),
+            x=0.02, y=0.96,
+        ),
+        scene=dict(
+            xaxis=dict(title='X [m]', range=[-0.28, 0.28]),
+            yaxis=dict(title='Y [m]', range=[-0.28, 0.28]),
+            zaxis=dict(title='Z [m]', range=[-0.28, 0.28]),
+            aspectmode='cube',
+        ),
+        legend=dict(x=0.84, y=0.95, bgcolor='rgba(255,255,255,0.85)',
+                    bordercolor='#ccc', borderwidth=1),
+        margin=dict(l=0, r=0, b=0, t=70),
+    )
+    return fig
 
-    # Intake Inflow Column (+u direction)
-    int_center = p_prop[:, k] + (L_intake / 2.0) * u[:, k]
-    ix, iy, iz, ii, ij, ik = get_cylinder_mesh(int_center, u[:, k], D_prop / 2.0, L_intake)
-    fig.add_trace(go.Mesh3d(
-        x=ix, y=iy, z=iz, i=ii, j=ij, k=ik,
-        color='#17becf', opacity=0.15, name='Intake Inflow (+u)',
-        legendgroup='intake', showlegend=(k == 0)
-    ))
 
-# 4. Thrust Vectors (Cones pointing along +u)
-arrow_len = 0.07
-fig.add_trace(go.Cone(
-    x=p_prop[0, :] + u[0, :] * arrow_len,
-    y=p_prop[1, :] + u[1, :] * arrow_len,
-    z=p_prop[2, :] + u[2, :] * arrow_len,
-    u=u[0, :], v=u[1, :], w=u[2, :],
-    sizemode='absolute', sizeref=arrow_len * 0.7,
-    colorscale=[[0, '#00ff00'], [1, '#00ff00']],
-    showscale=False, name='Thrust Vector (+u)',
-    legendgroup='thrust', showlegend=True
-))
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--out', default='drone_full_3d_inspection.html')
+    parser.add_argument('--no-open', action='store_true', help="Don't open the browser")
+    args = parser.parse_args()
 
-# 5. Bounding Sphere Boundary Wireframe (R = 0.25 m)
-phi = np.linspace(0, np.pi, 30)
-theta = np.linspace(0, 2 * np.pi, 60)
-sphere_x = BOUND * np.outer(np.sin(phi), np.cos(theta))
-sphere_y = BOUND * np.outer(np.sin(phi), np.sin(theta))
-sphere_z = BOUND * np.outer(np.cos(phi), np.ones_like(theta))
+    print(f"Total mass {total_mass:.3f} kg | COM offset {np.linalg.norm(com) * 1000:.1f} mm | "
+          f"max |r| {np.linalg.norm(r, axis=0).max():.4f} m (bound {BOUND} m)")
 
-fig.add_trace(go.Surface(
-    x=sphere_x, y=sphere_y, z=sphere_z,
-    opacity=0.07, colorscale=[[0, 'gray'], [1, 'gray']],
-    showscale=False, name='250mm Bounding Limit',
-    legendgroup='boundary', showlegend=True
-))
+    try:
+        fig = build_figure()
+    except ImportError:
+        raise SystemExit("Plotly is not installed. Run: pip install plotly")
 
-# =============================================================================
-# 4. Camera & Scene Formatting
-# =============================================================================
-fig.update_layout(
-    title=dict(
-        text=f"<b>Omnidirectional 8-Rotor Drone Layout</b><br>Wrench Score: {wrench_score:.4f} | Minimum Clearance: 17.9 mm",
-        x=0.05, y=0.95
-    ),
-    scene=dict(
-        xaxis=dict(title='X [m]', range=[-0.28, 0.28], backgroundcolor='#f7f7f7'),
-        yaxis=dict(title='Y [m]', range=[-0.28, 0.28], backgroundcolor='#f7f7f7'),
-        zaxis=dict(title='Z [m]', range=[-0.28, 0.28], backgroundcolor='#ffffff'),
-        aspectmode='cube'
-    ),
-    legend=dict(
-        x=0.82, y=0.95,
-        bgcolor='rgba(255, 255, 255, 0.85)',
-        bordercolor='#ccc', borderwidth=1
-    ),
-    margin=dict(l=0, r=0, b=0, t=60)
-)
+    fig.write_html(args.out)
+    path = os.path.realpath(args.out)
+    print(f"Saved {path}")
+    if not args.no_open:
+        webbrowser.open('file://' + path)
 
-output_filename = "drone_full_3d_inspection.html"
-fig.write_html(output_filename)
-webbrowser.open('file://' + os.path.realpath(output_filename))
-print(f"Visualization generated successfully. Opened {output_filename} in browser.")
+
+if __name__ == "__main__":
+    main()
