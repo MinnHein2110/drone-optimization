@@ -1,0 +1,27 @@
+# =============================================================================
+#  The original 8-rotor omnidirectional drone with an off-centre camera
+#  Run:  python opt.py --config examples/omni_offset_camera.yaml
+# =============================================================================
+#  Shows asymmetric components: a camera on the front of the hub (it shifts the
+#  centre of mass forward) and a weightless keep-out box for its field of view
+#  (no rotor, arm or wake may enter it).  The search maximizes the real hover
+#  margin instead of the balance score.
+
+goal:
+  objective: margin                   # weakest-direction force at any angle / weight
+
+components:
+  - name: camera
+    size: [0.04, 0.05, 0.04]
+    position: [0.075, 0.0, 0.0]       # on the front face of the hub
+    mass: 0.15
+  - name: camera_view                 # mass 0 = keep-out zone
+    size: [0.16, 0.14, 0.12]
+    position: [0.18, 0.0, 0.0]
+    mass: 0.0
+
+geometry:
+  com_tolerance: 0.03
+
+output:
+  prefix: omni_offset_camera

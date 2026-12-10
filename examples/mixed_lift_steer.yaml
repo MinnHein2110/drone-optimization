@@ -1,0 +1,56 @@
+# =============================================================================
+#  Mixed rotors: 4 big lifting rotors + 4 small steering rotors, upright only
+#  Run:  python opt.py --config examples/mixed_lift_steer.yaml
+# =============================================================================
+#  The big rotors are one-way (they cannot reverse and never idle below 1.5 N),
+#  point mostly up and carry the weight.  The small rotors are the reversible
+#  5-inch ones from drone_config.yaml and supply sideways force and steering.
+#  Only what differs from the defaults is listed here.
+
+goal:
+  objective: payload                  # carry as much as possible ...
+  payload_position: [0.0, 0.0, -0.10] # ... hanging 10 cm below the centre
+
+rotor_types:
+  lift:
+    count: 4
+    propeller: {diameter: 0.254, thickness: 0.012, mass: 0.025}     # 10 inch
+    motor:
+      diameter: 0.045
+      height: 0.035
+      mass: 0.120
+      max_thrust_forward: 35.0
+      max_thrust_reverse: 0.0         # one-way
+      idle_thrust: 1.5                # never below this in flight
+      time_constant: 0.12             # slow to respond
+    arm: {diameter: 0.016, linear_density: 0.10}
+    geometry: {radius_min: 0.20, radius_max: 0.42, tilt_range_deg: [0, 25]}
+    # wake lengths and drag_torque_coeff are scaled x2 with the diameter automatically
+  steer:
+    count: 4                          # the base 5-inch reversible rotor, unchanged
+    motor: {time_constant: 0.04}
+    geometry: {radius_min: 0.10, radius_max: 0.42}
+
+rotors:
+  spin_patterns: ["+-+-+-+-"]         # rotors 1-4 are lift, 5-8 steer: each type gets two CW and two CCW
+
+hub:
+  size: [0.16, 0.10, 0.08]
+  mass: 2.0                           # bigger battery
+
+geometry:
+  radius_max: 0.42
+
+control:
+  kappa_max: 60.0                     # a lifter is much stronger upwards than sideways, on purpose
+
+hover_check:
+  attitude_cap_deg: 20                # must hover up to 20 degrees from upright, not upside down
+  torque_reserve: [1.5, 1.5, 1.0]
+  side_force_reserve: 4.0             # N kept for wind
+
+power:
+  battery_wh: 150
+
+output:
+  prefix: mixed_lift_steer

@@ -1,0 +1,19 @@
+{
+ "hover_check": {
+  "attitude_cap_deg": 25,
+  "torque_reserve": [
+   0.3,
+   0.3,
+   0.2
+  ],
+  "torque_reserve_mode": "all_axes",
+  "side_force_reserve": 2.0
+ },
+ "goal": {
+  "payload_position": [
+   0.05,
+   0.0,
+   -0.08
+  ]
+ }
+}

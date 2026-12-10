@@ -1,0 +1,1 @@
+{"rotors": {"count": 8}, "motor": {"max_thrust_forward": 25.0, "max_thrust_reverse": 0.0, "idle_thrust": 2.0}, "hover_check": {"attitude_cap_deg": 0, "torque_reserve": [1.0, 1.0, 0.5], "min_weight_factor": 0.5}, "requirements": {"motor_failure": {"enabled": true, "torque_reserve_scale": 0.5}}}

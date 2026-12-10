@@ -1,0 +1,42 @@
+{
+ "rotor_types": {
+  "lift": {
+   "count": 4,
+   "propeller": {
+    "diameter": 0.2032,
+    "mass": 0.03
+   },
+   "motor": {
+    "mass": 0.12,
+    "diameter": 0.06,
+    "max_thrust_forward": 30.0,
+    "max_thrust_reverse": 0.0,
+    "idle_thrust": 1.0
+   }
+  },
+  "steer": {
+   "count": 4
+  }
+ },
+ "geometry": {
+  "radius_max": 0.35
+ },
+ "hub": {
+  "mass": 1.5
+ },
+ "hover_check": {
+  "attitude_cap_deg": 30,
+  "torque_reserve": [
+   0.5,
+   0.5,
+   0.3
+  ]
+ },
+ "goal": {
+  "payload_position": [
+   0.0,
+   0.0,
+   -0.1
+  ]
+ }
+}
