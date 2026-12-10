@@ -1,0 +1,47 @@
+{
+ "rotors": {
+  "count": 6
+ },
+ "motor": {
+  "max_thrust_forward": 26.0,
+  "max_thrust_reverse": 0.0,
+  "idle_thrust": 1.0,
+  "mass": 0.15
+ },
+ "propeller": {
+  "diameter": 0.3048,
+  "mass": 0.035
+ },
+ "hub": {
+  "mass": 4.0,
+  "size": [
+   0.2,
+   0.12,
+   0.08
+  ]
+ },
+ "geometry": {
+  "radius_min": 0.25,
+  "radius_max": 0.55,
+  "tilt_range_deg": [
+   0,
+   60
+  ],
+  "com_tolerance": 0.08
+ },
+ "wake": {
+  "length": 0.6
+ },
+ "control": {
+  "kappa_max": 80
+ },
+ "hover_check": {
+  "attitude_cap_deg": 15,
+  "torque_reserve": [
+   2.0,
+   2.0,
+   1.0
+  ],
+  "min_weight_factor": 0.6
+ }
+}

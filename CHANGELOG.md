@@ -1,0 +1,115 @@
+# opt.py 3.2: fixes from the December 2026 code review, merged into 3.1
+
+On 7 Dec 2026 a code review was run on `opt.py` **3.0**, and the fixes were applied to a 3.0 copy (the
+`drone_opt_v3` folder). Version 3.1 (15 Nov 2026) already had some of them. Version 3.2 is 3.1 plus the fixes
+that 3.1 did not have yet. It has no new settings, and the default drone gets the same scores as before.
+
+| Fix | Already in 3.1? | In 3.2 |
+|---|---|---|
+| Hover power only at attitudes the job allows: with a cap of 90-179 deg the upside-down attitude is no longer used, and a tilted `up_axis` gives 5 directions instead of 7 | no | yes. Cap 120 deg: 5 directions (3.1: 6, including upside-down). Default drone: the same 6 directions in the same order |
+| Arms checked against components from where they leave the hub box, not from `arm.hub_radius` | no | yes. A sensor box next to the hub that an arm went through: 3.1 reported a 3 mm gap, 3.2 reports 17 mm of overlap |
+| Side force also checked at the lighter weight (`min_weight_factor`) | yes | 3.1 version kept |
+| Power split: no jump at T = 0 | yes | 3.1 version kept |
+| CW/CCW balance within each rotor type (mixed layouts) | no | yes. Mixed lift + steer example: `++++----` (all lift rotors one way) is replaced by `+--++--+` |
+| Wider search bounds for the two periodic angles (+-2 pi), wrapped back to +-pi at the end | no | yes. Start population and seeds still use +-pi |
+| Refinement of several runs in parallel on the worker pool | no | yes, for the 3.1 refinement (`search.polish`: COBYLA by default, or Powell). The 3.0 copy ran Powell in parallel, which 3.1 had found never improves a result |
+| Plot: arms drawn to the motor, not the rotor centre; thrust cones at the prop | no | yes |
+| `--evaluate` with `--plot` writes a 3D view of each saved design | no | yes |
+| Report labels say which reference the efficiency and power ratios use | no | yes |
+| Rotor count checked before the spin patterns are built | no | yes |
+
+**Checks** (`python tests/run_checks.py --old <v3.0 opt.py>`): all 102 pass. Every legacy case reproduces
+v3.0 to about 1e-13 with `tests/legacy_v30.yaml`, except the off-centre camera example, where the new arm check
+changes `overlap_penalty` by up to 0.12% (pass/fail decisions identical on all 300 designs; with the old arm check
+it matches to 7e-14). The runner now lists that difference as expected. A short run with 2 runs in parallel
+(15 generations) refined both results with COBYLA (0.646 -> 0.714, 0.720 -> 0.816).
+
+---
+
+# opt.py 3.1: what changed after the two code reviews
+
+Two reviews suggested about 30 fixes and improvements. Each one was tested on the code before anything
+was changed. This file lists the verdicts with the evidence. All numbers come from the model and from
+short trial runs (one run, at most 100 generations); none are from flight tests.
+
+## Summary
+
+| | Version 3.0 | Version 3.1 |
+|---|---|---|
+| Time to score one design (8 / 10 rotors, omnidirectional) | 2.09 / 3.93 ms | 0.68 / 1.05 ms (3.1x / 3.7x faster) |
+| Time to score one design (mixed lift + steer / heavy-lift hex) | 2.00 / 0.87 ms | 1.15 / 0.55 ms (1.7x / 1.6x faster) |
+| Local refinement after the search | Powell: ended on an invalid design in 8 of 8 test runs, so it was discarded | COBYLA: improved all 8 (see below) |
+| Inconsistent reports (failed job shown with payload > 0 or safety factor >= 1) | up to 102 of 500 designs in one-way-motor tests | 0 |
+| Clearance estimate for tilted parts | 4-axis test: understates gaps by up to 19 mm | 4 axes + closest-point refinement: within 0.1 mm, still a safe lower bound |
+| Exports | results, mount table | + mixer table, URDF simulator model, inertia tensor |
+
+With the settings in `tests/legacy_v30.yaml`, version 3.1 scores designs like 3.0 and 2.0: the same
+pass/fail decision on all test designs (2,400 against v3.0, 1,800 against v2), numbers equal to about 1e-13 (`python tests/run_checks.py --old ...`).
+
+## Refinement: Powell vs COBYLA (same search result, only the refinement differs)
+
+| Goal | Search result | Powell | COBYLA |
+|---|---|---|---|
+| balance (seed 1 / 2) | 0.854 / 0.822 | no change (invalid end, discarded) | 0.981 / 0.940 (+15% / +14%) |
+| margin (seed 1 / 2) | 1.666 / 1.647 | no change | 1.762 / 1.683 (+6% / +2%) |
+| payload, mixed lift + steer (seed 1 / 2) | 0.757 / 0.859 | no change | 0.986 / 0.975 (+30% / +13%) |
+| compact (seed 1 / 2): farthest prop tip | 281 / 277 mm | no change | 267 / 265 mm |
+
+Why Powell failed: with bounds, SciPy's Powell searches each direction over the whole allowed range. The
+score has a cliff at the edge of the valid region (invalid designs score 100+), so the line search usually
+settles on the invalid side, and Powell accepts that step even when it is worse. COBYLA is given each rule
+separately and moves along their edges. These were short runs; after full-length searches the gain will
+be smaller.
+
+## Review 1
+
+| Point | Verdict | What changed | Evidence |
+|---|---|---|---|
+| Bug 1: kink at T = 0 in the power solver | Real but tiny (about 0.0003 W) | Fixed in the fallback solver. The new default is a compiled barrier-Newton solver | Same power as SLSQP (largest difference 5e-11), 4-5x faster (75-170 us vs 340-850 us; the review claimed 100x) |
+| Bug 2: payload reported for designs that fail at the lighter weight | Real | A design that fails its job reports 0 payload and no side force. Side force now also checks the lighter weight | v3.0 did this for 31 and 39 of 500 designs in two one-way-motor tests; v3.1: 0 |
+| Bug 3: factor >= 1 while the requirement fails | Real, though in tests it showed in the main hover safety factor, not the motor-out table | A failed job always reports a factor below 1, in both places | v3.0: 26 and 102 of 500 designs in one-way tests; v3.1: 0 |
+| Bug 4: cube twist only with extra boxes | Not a bug | Every second starting layout is now turned, for variety | Turned cubes gave the same best and mean starting score (0.660 / 0.597) and 4-5% fewer valid starts |
+| Bug 5: rotors as point masses in the inertia | Real but small simplification | New option `control.rotor_inertia: solid`; the default stays `point` so the poster numbers do not move | Default drone: +1.7% inertia, -1.3% balance score; 10-inch mixed drone: +0.4-0.9% / -0.4% |
+| A: compile the face directions | Right (0.35 of 2.2 ms per design) | Compiled elimination replaces 56 small SVDs | 346 -> 34 us; same safety factors to 1e-11 |
+| A: skip the capability test for very bad designs | Not adopted | The test is now cheap, and skipping it would remove the guidance toward valid designs | |
+| A: compiled hover-power solver | Adopted | See Bug 1 | |
+| B: two extra SAT axes | Tested; they barely help | Did a stronger fix instead: parts that look closer than the rule get 12 closest-point steps, and the direction between the closest points is tested as one more axis | Wrongly "closer than 10 mm": 4 axes 6.0%, 6 axes 6.5%, refined 0.0% (prop-prop); arm-prop 9.2% -> 0.0%; never above the true gap |
+| B: arm bending and natural frequency | Adopted | Every report gives the lowest arm frequency, tip deflection and axis tilt at full thrust. Optional minimum: `requirements.min_arm_frequency_hz` | Default drone: 44-48 Hz, 1.6-1.9 mm. Heavy-lift hex example: 28 Hz with an assumed 1 mm wall, which is low |
+| B: motor bandwidth (time constants) | Not adopted yet | Needs a slew-rate model in which holding the weight and steering share each motor's range. A simple column scaling would give misleading numbers | Next step |
+| C: symmetry option (5N -> 5N/2 variables) | Good idea, not done yet | | Next step: easier to build, faster search |
+| C: COBYLA refinement | Adopted, now the default | `search.polish: cobyla` (or `powell`, or `false`) | Table above |
+
+## Review 2
+
+| Point | Verdict | What changed | Evidence |
+|---|---|---|---|
+| 1. Balance score treats a 10 N and a 35 N rotor alike | Right | The balance score and kappa weigh each rotor by its thrust range (`control.thrust_weighted_balance`) | No effect with identical rotors |
+| 2. Invalid designs are pulled toward balance whatever the goal | Right | They are pulled toward a cheap version of the chosen goal (`penalties.goal_aware_guidance`) | Unchanged for goal balance |
+| 3. Free use of the constraint tolerance | Right | A valid design that still overlaps by less than the tolerance pays the same rate as an invalid one (`penalties.tolerance_band`) | |
+| 4. The wake penalty weighs differently against different goals | True, but no right exchange rate exists | Not changed. The report now says what share of the goal score the wake penalty takes; the weights are `wake.weight_hardware` and `weight_stream` | |
+| 5. Smooth min/max (soft-min) | Not adopted | The population search does not need smoothness. COBYLA handles min/max well, and smoothing would make the optimized number differ from the reported exact one | |
+| 6. Count only one wake per rotor, weighted by duty cycle | Not adopted | An omnidirectional drone runs every rotor both ways at some attitude, so both wakes matter. A duty-cycle weighting for upright drones needs a flight profile | |
+| Part 2: 4- and 5-rotor drones | Not done | A different model: such drones tilt to move, so "hover at an angle" does not exist for them | Next step if you need it |
+| Part 2: shared arms, coaxial pairs, arms to the hub surface | Not done | | |
+| Part 2: search spin and rotor-type placement inside DE | Not needed | Rotor order does not matter because every rotor moves freely. Spin patterns are searched in the outer loop (`spin_patterns: all`) | |
+| Part 2: frame drag in wind | Not done | `side_force_reserve` covers wind: 0.5 x rho x v^2 x Cd x A | |
+| Part 2: flight-controller and simulator export | Adopted (mixer + URDF) | `<prefix>_mixer.csv`: each rotor's force and torque per newton and its row of the allocation matrix. `<prefix>_best.urdf`: mass, inertia, hub, boxes, arms, one joint per rotor with z along the thrust axis. PX4/ArduPilot-specific files and a printable hub are not done | URDF frames match the design to 1e-8 and a standard URDF parser loads it |
+
+## Behaviour changes to know about
+
+- The default refinement is COBYLA. `polish: true` in an old config now means COBYLA; use `polish: powell` for the old one.
+- The tighter clearance estimate is correct and cheap, but in all 8 test runs the 10 mm gap rule was not
+  the limiting rule. The airflow rules keep parts 18-48 mm apart, and compact designs are limited by the
+  hover job. So it changed no result here; it matters when parts sit close, for example with ducts or
+  relaxed wake rules.
+- A design that fails its job now reports a safety factor below 1, no payload and no side force.
+- With `min_weight_factor` below 1, side force is the smallest over the whole weight range.
+- New files per run: `_mixer.csv` and `_best.urdf`. New report lines: arm stiffness, wake share of the score.
+
+## Checks (`python tests/run_checks.py --old <earlier opt.py>`)
+
+104 checks, all passing:
+- LP brute force on 8 configurations: the existing checks, plus compiled faces = SVD faces, Newton power
+  = SLSQP power, and refined clearance never above the true gap.
+- Report consistency on 9 configurations.
+- Reproduction of v3.0 (8 cases) and v2 (6 cases) with `tests/legacy_v30.yaml`.

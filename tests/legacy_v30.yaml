@@ -1,0 +1,12 @@
+# Settings that make version 3.1 score designs the way version 3.0 did.
+# Merge them into a config (tests/run_checks.py --old does this) or copy them into your own file.
+geometry:
+  refine_clearance_steps: 0       # 4-axis collision estimate only
+control:
+  thrust_weighted_balance: false  # balance score counts 1 N on every rotor
+  rotor_inertia: point
+penalties:
+  tolerance_band: 0.0             # using the constraint tolerance is free
+  goal_aware_guidance: false      # designs that break a rule are pulled toward balance
+search:
+  polish: powell

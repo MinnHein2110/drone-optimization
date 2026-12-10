@@ -1,0 +1,234 @@
+# =============================================================================
+#  drone_config.yaml  -  settings for opt.py (version 3.2)
+# =============================================================================
+#  Run:   python opt.py                         (uses this file)
+#         python opt.py --config my_drone.yaml  (uses another file)
+#         python opt.py --config my_drone.yaml --evaluate drone_opt_results.json
+#                                               (no search: re-score saved designs)
+#
+#  Units: metres, kilograms, newtons, N*m.  These values are the original ones
+#  used for the 8-rotor poster design.  To score designs exactly as version 3.0
+#  did, add the settings in tests/legacy_v30.yaml.  To try a different drone, copy this file, change
+#  what you need (you can delete every line you don't change), and run with
+#  --config.  A misspelled setting stops the run with a list of valid names.
+#
+#  New in version 3 (ready-made examples are in the examples/ folder):
+#    goal            what to maximize (balance, margin, payload, ...)
+#    rotor_types     different motors and propellers on one drone
+#    components      off-centre boxes: payload, camera, second battery, keep-out zones
+#    hover_check     attitude_cap_deg for upright drones, side-force reserve
+#    requirements    survive a motor failure, minimum flight time, maximum size
+#    power           hover power and flight time
+#
+#  Version 3.2 has no new settings; its fixes are listed at the top of CHANGELOG.md.
+#
+#  New in version 3.1 (see CHANGELOG.md):
+#    geometry.refine_clearance_steps   tighter collision estimate for tilted parts
+#    control.thrust_weighted_balance   balance score respects each rotor's thrust range
+#    control.rotor_inertia             optional prop-disc + motor-cylinder inertia
+#    arm.wall_thickness/youngs_modulus arm stiffness numbers; requirements.min_arm_frequency_hz
+#    penalties.tolerance_band          no free use of the constraint tolerance
+#    penalties.goal_aware_guidance     rule-breaking designs are pulled toward the chosen goal
+#    search.polish: cobyla             refinement that follows the rule edges
+#    output.mixer_table / output.urdf  flight-controller mixer table and simulator model
+# =============================================================================
+
+goal:
+  objective: balance        # the ONE thing to maximize; every other rule stays a must-have
+                            #   balance    = equal response in all directions (the original score J)
+                            #   margin     = weakest-direction force / weight, over the allowed attitudes
+                            #   payload    = heaviest extra mass it can carry at payload_position
+                            #   side_force = sideways push in every horizontal direction while hovering (wind, contact)
+                            #   efficiency = lowest hover power (longest flight time)
+                            #   compact    = smallest distance to the farthest propeller tip
+  payload_position: [0.0, 0.0, 0.0]   # m, where the payload hangs (also used for the payload line in the report)
+  tie_break_balance: 0.02   # small share of the balance score added to the other objectives
+
+rotors:
+  count: 8                  # N, number of rotors (6 or more)
+  layout:                   # which type each rotor is; leave empty when all rotors are the same.
+                            #   layout: {lift: 4, steer: 4}        or        layout: [lift, steer, lift, steer, ...]
+                            #   ("base" = the rotor described by the propeller/motor sections below)
+  similarity_scaling: true  # a rotor type with another prop diameter gets its wake lengths and drag-torque
+                            # coefficient scaled with the diameter, unless the type gives its own values
+  spin_patterns: curated    # curated = the 8 hand-picked patterns (8 rotors) or alternating +-+- first (other counts)
+                            # all     = every balanced pattern (half CW, half CCW)
+                            # or a list, e.g. ["++++----", "+-+-+-+-"]  (+ = CW, - = CCW)
+  num_spins: 1              # how many patterns from that list to optimize (ignored for a list)
+
+rotor_types: {}             # extra rotor types.  Each one lists ONLY what differs from the propeller, motor,
+                            # arm, wake and geometry sections of this file, for example:
+                            #   rotor_types:
+                            #     lift:
+                            #       count: 4
+                            #       propeller: {diameter: 0.254, mass: 0.025}
+                            #       motor: {mass: 0.12, max_thrust_forward: 35, max_thrust_reverse: 0, idle_thrust: 1.5}
+                            #       geometry: {tilt_range_deg: [0, 25]}
+                            #     steer:
+                            #       count: 4
+
+propeller:
+  diameter: 0.127           # m (0.127 = 5 inch)
+  thickness: 0.010          # m, height of the spinning disc used for collisions (duct height for a ducted fan)
+  mass: 0.020               # kg
+  drag_torque_coeff: 0.02   # c_tau [m]: twist per newton of thrust from propeller drag (grows with diameter)
+  figure_of_merit: 0.65     # hover efficiency of the propeller, 0-1 (power numbers only)
+  thrust_coeff:             # C_T.  If set together with motor.max_rpm it REPLACES max_thrust_forward
+  power_coeff:              # C_P.  If set together with thrust_coeff it REPLACES drag_torque_coeff and figure_of_merit
+
+motor:
+  diameter: 0.050           # m
+  height: 0.040             # m
+  mass: 0.080               # kg
+  max_thrust_forward: 15.0  # N
+  max_thrust_reverse: 10.0  # N; set 0 for one-way motors (the reverse wake is then ignored)
+  idle_thrust: 0.0          # N, lowest thrust of a ONE-WAY motor in flight (ESC idle); ignored for reversible motors
+  max_rpm:                  # rev/min at full throttle (only used together with propeller.thrust_coeff)
+  efficiency: 0.80          # motor + ESC electrical efficiency, 0-1 (power numbers only)
+  time_constant: 0.05       # s, how fast thrust follows a command (reported only; big rotors are slower)
+
+arm:
+  diameter: 0.010           # m, carbon tube
+  linear_density: 0.06      # kg per metre of arm
+  hub_radius: 0.05          # m, arm-to-arm collisions are checked beyond this distance
+  own_prop_clearance: 0.002 # m, gap between an arm and its own propeller
+  wall_thickness: 0.001     # m, tube wall (arm stiffness numbers only)
+  youngs_modulus: 70.0e+9   # Pa, tube stiffness: about 70e9 for woven carbon, 120e9+ for unidirectional, 70e9 aluminium
+
+hub:                        # central box: battery + flight electronics
+  size: [0.10, 0.06, 0.08]  # m, x y z
+  mass: 1.0                 # kg
+  position: [0.0, 0.0, 0.0] # m, centre of the box.  The arms start at the origin, which must stay inside the box
+
+components: []              # extra boxes anywhere on the drone.  They add mass (and shift the centre of mass),
+                            # rotors must keep clear of them, and wakes should not blow on them.  Example:
+                            #   components:
+                            #     - name: camera
+                            #       size: [0.04, 0.04, 0.04]
+                            #       position: [0.10, 0.0, -0.02]
+                            #       mass: 0.12
+                            #     - name: view_cone            # mass 0 = a keep-out zone with no weight
+                            #       size: [0.20, 0.16, 0.16]
+                            #       position: [0.22, 0.0, -0.02]
+                            #       mass: 0.0
+                            #   optional per box:  solid: false (parts may overlap it)   blocks_wake: false (air may hit it)
+
+geometry:
+  radius_min: 0.08          # m, a rotor may not be closer to the centre than this   (C6)
+  radius_max: 0.25          # m, ... or farther than this                             (C6)
+  tilt_range_deg: [0, 180]  # allowed angle between a thrust axis and +z (0 = straight up, 180 = straight down)
+  clearance: 0.010          # m, d_min: smallest gap allowed between any two parts   (C1)
+  refine_clearance_steps: 12   # the fast 4-axis collision test can understate the gap between tilted parts
+                               # by several mm; parts that look too close get this many extra closest-point
+                               # steps (always a safe lower bound of the true gap).  0 = off (version 3.0)
+  com_tolerance: 0.05       # m, max distance of the centre of mass from com_target  (C2)
+  com_target: [0.0, 0.0, 0.0]   # m, where the centre of mass should be
+
+control:
+  scaling_length: 0.05      # m, characteristic length l (turns twist into acceleration)
+  kappa_max: 20.0           # C3: strongest / weakest direction of W must stay below this
+                            #     (upright lifters are lopsided on purpose: raise this to 50-100 for them)
+  weight_force_term: 0.25   # balance score  J = sigma_min(W) + w_F sigma_min(W_F)
+  weight_torque_term: 0.25  #                                 + w_M sigma_min(W_M) - P_aero
+  thrust_weighted_balance: true  # mixed rotors: the balance score and kappa weigh each rotor by its thrust
+                                 # range, so a 35 N lift rotor counts more than a 10 N steering rotor.
+                                 # No effect when all rotors are the same.  false = version 3.0
+  rotor_inertia: point      # point = each rotor is a point mass (original)
+                            # solid = prop disc + motor cylinder at their real positions (a few % more
+                            #         inertia for 5-inch props, more for big props; balance score only)
+
+hover_check:                # C4
+  method: all_attitudes     # all_attitudes = exact check of every allowed gravity direction
+                            # axis_tests    = the original 42 tests (gravity along +-x, +-y, +-z only)
+  attitude_cap_deg: 180     # 180 = must hover at EVERY angle (omnidirectional)
+                            #  20 = must hover only up to 20 degrees away from upright (lifters, camera platforms)
+                            #   0 = level only
+  up_axis: [0, 0, 1]        # body axis that points up when the drone is upright
+  gravity: 9.81             # m/s^2
+  weight_margin: 1.0        # 1.2 = must be able to hold 1.2 x its weight in its weakest allowed direction
+  min_weight_factor: 1.0    # 0.7 = must also do the job when 30% lighter (payload dropped). Matters only for
+                            #       one-way motors, which need weight to be able to throttle down and steer
+  torque_reserve: [1.0, 1.0, 1.0]   # N*m about x, y, z that must remain for steering while hovering
+  torque_reserve_mode: shared       # shared   = about one axis at a time, or a mix within one budget (original)
+                                    # all_axes = the full reserve about all three axes at the same time
+  side_force_reserve: 0.0   # N of sideways force that must also remain (wind, pressing on a wall)
+
+requirements:               # extra must-haves, all off by default
+  motor_failure:
+    enabled: false          # true = with ANY one motor stopped it must still have full control and do the job below
+    attitude_cap_deg:       # attitudes that must still work after the failure (empty = same as hover_check)
+    torque_reserve_scale: 0.5   # share of the torque reserve that must remain after the failure
+    weight_margin: 1.0
+  min_flight_time_min: 0.0  # minutes of hover (0 = off; needs power.battery_wh)
+  max_tip_radius: 0.0       # m, farthest any propeller tip may be from the origin (0 = off)
+  min_arm_frequency_hz: 0.0 # lowest allowed first bending frequency of any arm (0 = off). Keep arm modes
+                            # well above the attitude-control bandwidth, e.g. 60-100 Hz for small drones
+
+power:                      # hover power and flight time.  Momentum theory: good for comparing designs,
+                            # optimistic in absolute terms until checked on a thrust stand
+  air_density: 1.225        # kg/m^3
+  reverse_power_factor: 1.5 # reverse thrust costs this many times the power of forward thrust
+  battery_wh: 0.0           # battery energy in Wh (0 = unknown: no flight time is reported)
+  usable_fraction: 0.8      # share of the battery that may be used
+  avionics_w: 5.0           # W used by the electronics
+
+wake:                       # C5 and the airflow penalty P_aero
+  length: 0.25              # m, how far each rotor's air column reaches (reverse side is shorter)
+  contraction:              # far-wake radius / prop radius.  Empty = 0.707 (open propeller); 1.0 for a ducted fan
+  strength_scaling: true    # a wake hit counts in proportion to that wake's air speed (all 1 when rotors are identical)
+  max_single_hit: 0.10      # h_max: largest allowed single wake hit on a part
+  near_field_length: 0.06   # m, nothing may sit in a wake this close to a propeller
+  near_field_tolerance: 0.0005   # m, tiny overlap allowed before that counts
+  hub_near_field_length: 0.15    # m, the same rule for the hub box and the other boxes
+  stream_deadzone: 0.005    # m, wakes that only graze each other cost nothing
+  weight_hardware: 1.0      # weight of air-hits-part in P_aero
+  weight_stream: 0.4        # weight of air-hits-air in P_aero
+  arm_hit_factor: 0.25      # thin arms block less air than props and motors
+
+penalties:                  # scoring of designs that break a rule (they always lose to valid ones)
+  constraint_tolerance: 0.001
+  baseline: 100.0
+  overlap: 50.0
+  com: 20.0
+  conditioning: 1.0
+  hover: 2.0
+  rotor_hit: 25.0
+  near_field: 50.0
+  score_bonus: 0.2
+  motor_failure: 2.0
+  flight_time: 2.0
+  tip_radius: 50.0
+  arm_frequency: 2.0
+  tolerance_band: 1.0       # a valid design that still overlaps by less than constraint_tolerance pays the
+                            # same rate as an invalid one, so the search no longer leans on the tolerance.
+                            # 0 = free (version 3.0)
+  goal_aware_guidance: true # designs that break a rule are pulled toward the chosen goal (e.g. margin, size)
+                            # instead of toward balance.  false = version 3.0
+
+search:
+  maxiter: 1000             # differential evolution generations
+  popsize: 30               # population = popsize x 5N designs
+  runs: 10                  # independent runs per spin pattern (keeps the best)
+  workers: -1               # CPU cores to use; -1 = all, 1 = no multiprocessing
+  seed:                     # a whole number makes a run repeatable; empty = different every time
+  mutation: [0.3, 0.9]
+  recombination: 0.5
+  seed_fraction: 0.6        # share of the first population built from valid starting layouts
+  seeds_per_run: 24
+  seed_attempts: 200
+  polish: cobyla            # local refinement after differential evolution:
+                            #   cobyla = follows the edges of the rules (new default, usually clearly better)
+                            #   powell = the original; can wander off the valid region and is then discarded
+                            #   false  = none
+  cobyla_maxiter: 6000      # evaluations per COBYLA pass (two passes: coarse, then fine)
+  powell_maxiter: 1500
+  powell_ftol: 1.0e-5
+
+output:
+  prefix: drone_opt         # start of every output file name (results, mounts, mixer, urdf, config_used)
+  plot: false               # true = save interactive 3D plots (needs plotly)
+  mount_table: true         # save the mount table: position, axis, spin and arm of every rotor (for CAD)
+  mixer_table: true         # save <prefix>_mixer.csv: each rotor's force/torque per newton and its row of
+                            # the thrust allocation matrix (what a flight-controller mixer is built from)
+  urdf: true                # save <prefix>_best.urdf: mass, inertia, parts and rotor frames of the best design
+                            # for Gazebo, Isaac Sim, MuJoCo or PyBullet

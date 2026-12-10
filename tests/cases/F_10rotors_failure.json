@@ -1,0 +1,15 @@
+{
+ "rotors": {
+  "count": 10
+ },
+ "geometry": {
+  "radius_max": 0.3
+ },
+ "requirements": {
+  "motor_failure": {
+   "enabled": true,
+   "attitude_cap_deg": 40,
+   "torque_reserve_scale": 0.25
+  }
+ }
+}

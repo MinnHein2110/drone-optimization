@@ -1,0 +1,16 @@
+{
+ "motor": {
+  "max_thrust_forward": 25.0,
+  "max_thrust_reverse": 0.0
+ },
+ "hover_check": {
+  "attitude_cap_deg": 35,
+  "torque_reserve": [
+   0.5,
+   0.5,
+   0.3
+  ],
+  "min_weight_factor": 0.5,
+  "torque_reserve_mode": "all_axes"
+ }
+}

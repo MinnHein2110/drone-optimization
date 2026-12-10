@@ -1,0 +1,71 @@
+# =============================================================================
+#  Heavy-lift hexacopter: 6 identical one-way rotors, upright only, longest flight
+#  Run:  python opt.py --config examples/heavy_lift_hex.yaml
+# =============================================================================
+#  Shows: thrust and drag torque taken from propeller coefficients instead of
+#  typed in, one-way motors with an idle thrust, a payload box hanging under the
+#  hub (it moves the centre of mass down), and the hover-power objective.
+
+goal:
+  objective: efficiency               # lowest hover power = longest flight
+
+rotors:
+  count: 6
+  spin_patterns: ["+-+-+-"]
+
+propeller:
+  diameter: 0.3048                    # 12 inch
+  thickness: 0.014
+  mass: 0.035
+  thrust_coeff: 0.11                  # with max_rpm: max thrust = C_T rho n^2 D^4  (about 26 N here)
+  power_coeff: 0.045                  # with thrust_coeff: c_tau and figure of merit
+
+motor:
+  diameter: 0.050
+  height: 0.035
+  mass: 0.150
+  max_rpm: 9000
+  max_thrust_reverse: 0.0             # one-way
+  idle_thrust: 1.0
+  time_constant: 0.10
+
+arm:
+  diameter: 0.020
+  linear_density: 0.12
+  hub_radius: 0.10
+
+hub:
+  size: [0.20, 0.12, 0.08]
+  mass: 2.5
+
+components:
+  - name: payload
+    size: [0.15, 0.15, 0.10]
+    position: [0.0, 0.0, -0.11]       # hangs under the hub
+    mass: 2.0
+
+geometry:
+  radius_min: 0.25
+  radius_max: 0.55
+  tilt_range_deg: [0, 60]
+  clearance: 0.015
+  com_tolerance: 0.08                 # the payload pulls the centre of mass down
+
+control:
+  kappa_max: 80.0
+
+hover_check:
+  attitude_cap_deg: 15
+  torque_reserve: [2.0, 2.0, 1.0]
+  min_weight_factor: 0.6              # must still hover and steer after the 2 kg payload is released
+
+power:
+  battery_wh: 220
+
+wake:
+  length: 0.60                        # about two prop diameters
+  near_field_length: 0.12
+  hub_near_field_length: 0.30
+
+output:
+  prefix: heavy_lift_hex
