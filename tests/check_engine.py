@@ -120,6 +120,33 @@ def job_points(G, mass, normals, payload=0.0, lever=np.zeros(3), side=SIDE, weig
     return pts
 
 
+def light_scales():
+    """weights (as a share of mass x G0) the job must work at: the full weight, and the lightest one asked for"""
+    return [1.0] + ([opt.MIN_WEIGHT_FACTOR / opt.WEIGHT_MARGIN] if opt.MIN_WEIGHT_FACTOR < 1 else [])
+
+
+def ray_min(G, mass, normals, pick, k=30):
+    """
+    Smallest LP ray over test points.  pick(n_or_None, d, sd) -> (fixed wrench without the weight, ray direction);
+    n is a face normal (support point of that face) or None (random point).  Weight along d, side force along sd.
+    """
+    best = np.inf
+    for sc in light_scales():
+        W = mass * G0 * sc
+        pts = [(n, cap_argmax(n[:3]), side_argmax(n[:3]) if SIDE > 0 else np.zeros(3)) for n in normals]
+        sds = side_dirs(k) if SIDE > 0 else [np.zeros(3)]
+        pts += [(None, d, sds[rng.integers(len(sds))]) for d in cap_dirs(k)]
+        for n, d, sd in pts:
+            got = pick(n, d, sd)
+            if got is None:
+                continue
+            fixed, direction = got
+            v = ray(G, direction, fixed + np.concatenate((W * d + SIDE * sd, np.zeros(3))))
+            if v is not None:
+                best = min(best, v)
+    return best
+
+
 def designs(count):
     out, tries = [], 0
     spins = [np.array([1.0 if (i + s) % 2 == 0 else -1.0 for i in range(N)]) for s in (0, 1)]
@@ -152,6 +179,8 @@ check("found test designs that pass the hover job", len(ds) >= 3, f"({len(ds)})"
 zero_inside = bool(np.all(LO <= 0))
 err_s = err_r = err_p = err_side = err_fail = err_pow = 0.0
 err_faces = err_newton = err_clear = 0.0
+err_agil = err_contact = err_lever = 0.0
+err_tilt = n_tilt = n_agil = n_contact = 0
 err_minw = n_minw = 0
 optimistic = tight = 0
 for x, spin, a in ds:
@@ -256,6 +285,56 @@ for x, spin, a in ds:
             if true > 1e-6:
                 err_clear = max(err_clear, est - true)
 
+    # 11-13: version 3.3 goals.  CAP is changed for the tilt test, so these run last for each design.
+    normals, af = opt.build_faces(G)
+    hz = opt.reach(af, tab.t_fwd, tab.t_rev_eff)
+    _, c_, ht_, hr_ = opt.job_pieces(normals, TR, MODE, CAP, UP, SIDE)
+    wl = None if opt.MIN_WEIGHT_FACTOR >= 1 else mass * opt.GRAVITY * opt.MIN_WEIGHT_FACTOR
+    # 11. agility: angular acceleration alpha about every axis (torque J alpha) in place of the torque reserve
+    J = a["inertia_tensor"]
+    al = a["agility_rad_s2"]
+    if al is not None and al > 1e-6:
+        def pick_agility(n, d, sd):
+            if n is None:
+                e = rng.normal(size=3)
+            else:
+                e = J @ n[3:]
+                if np.linalg.norm(e) < 1e-12:
+                    return None
+            e = e / np.linalg.norm(e)
+            return np.zeros(6), np.concatenate((np.zeros(3), J @ e))
+        lp = ray_min(G, mass, normals, pick_agility)
+        err_agil = max(err_agil, abs(lp - al) / al)
+        n_agil += 1
+    # 12. contact force at the configured point, and at an off-centre point through the function itself
+    def contact_err(F, point, direction):
+        wc = np.concatenate((direction, np.cross(point - a["com_vector"], direction)))
+        pick = lambda n, d, sd: (np.concatenate((np.zeros(3), torque_argmax(n[3:]) if n is not None
+                                                 else torque_vertices()[rng.integers(len(torque_vertices()))])), wc)
+        return abs(ray_min(G, mass, normals, pick) - F) / max(F, 1e-3)
+    F = a["contact_force_n"]
+    if F is not None and F > 1e-6:
+        err_contact = max(err_contact, contact_err(F, opt.CONTACT_POS, opt.CONTACT_DIR))
+        n_contact += 1
+    p_tool, d_tool = np.array([0.25, 0.05, -0.10]), np.array([1.0, 0.3, -0.2]) / np.linalg.norm([1.0, 0.3, -0.2])
+    wc = np.concatenate((d_tool, np.cross(p_tool - a["com_vector"], d_tool)))
+    F2 = opt.max_contact_force(normals, hz, c_, hr_, mass * G0, wc, wl)
+    if F2 > 1e-6:
+        err_lever = max(err_lever, contact_err(F2, p_tool, d_tool))
+    # 13. tilt range (upright jobs): the job fits just inside it and fails just outside
+    th = a["tilt_range_rad"]
+    if th is not None and 1e-3 < th < np.pi - 1e-3:
+        cap0 = CAP
+        CAP = th * (1 - 1e-5)
+        inside = all(reachable(G, wf + fixed) for sc in light_scales()
+                     for wf, fixed in job_points(G, mass, normals, weight_scale=sc))
+        CAP = th * (1 + 1e-3)
+        outside = all(reachable(G, wf + fixed) for sc in light_scales()
+                      for wf, fixed in job_points(G, mass, normals, weight_scale=sc))
+        CAP = cap0
+        err_tilt += (not inside) + outside
+        n_tilt += 1
+
 check("no test wrench of a passing job is unreachable", optimistic == 0, f"({optimistic} unreachable)")
 if n_minw:
     check("minimum weight (one-way motors): works just above, fails just below", err_minw == 0, f"({n_minw} designs)")
@@ -269,5 +348,13 @@ if ds and ds[0][2]["motor_failure"] is not None and zero_inside:
 check("hover power = general convex solver", err_pow < 2e-3, f"(max rel. error {err_pow:.1e})")
 check("compiled face directions = SVD face directions", err_faces < 1e-9, f"(max rel. difference {err_faces:.1e})")
 check("compiled power solver matches SLSQP (never more than 1e-6 worse)", err_newton < 1e-6, f"(max rel. excess {err_newton:.1e})")
+if n_agil:
+    check("agility (angular acceleration about every axis) = LP ray shooting", err_agil < 1e-6,
+          f"(max rel. error {err_agil:.1e}, {n_agil} designs)")
+if n_contact:
+    check("contact force at goal.contact_point = LP ray shooting", err_contact < 1e-6, f"(max rel. error {err_contact:.1e})")
+check("contact force at an off-centre tool point = LP ray shooting", err_lever < 1e-6, f"(max rel. error {err_lever:.1e})")
+if n_tilt:
+    check("tilt range: job fits just inside, fails just outside", err_tilt == 0, f"({n_tilt} designs)")
 check("refined prop-prop clearance never above the true gap", err_clear < 1e-7, f"(largest excess {err_clear:.1e} m)")
 sys.exit(1 if fails else 0)
