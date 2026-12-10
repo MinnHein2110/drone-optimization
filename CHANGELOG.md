@@ -1,3 +1,66 @@
+# opt.py 3.3: four new goals (10 Dec 2026)
+
+Version 3.3 adds four values for `goal.objective`. Each is an exact test on the faces of the reachable-wrench
+shape, like the hover check, so none of them is sampled. With the goals that already existed, 3.3 scores designs
+exactly as 3.2 does: 11 configs (the 8 test cases and the 3 examples) x 120 designs gave the same pass/fail
+decisions and every number with a difference of 0.
+
+| Goal | What it maximizes | Score (`goal_value`) | Settings |
+|---|---|---|---|
+| `fault_tolerance` | worst hover safety factor with any one motor stopped (the one-motor-out table, which until now was only a pass/fail rule) | that factor (>= 1 = still does the job) | `requirements.motor_failure` (cap, torque share, margin); needs >= 7 rotors |
+| `agility` | angular acceleration available about every axis while hovering at every allowed attitude; it replaces the torque reserve, the side-force reserve is kept; counts inertia (torque = J alpha) | rad/s^2 x `control.scaling_length` / g | none |
+| `contact_force` | force a tool at `goal.contact_point` can press along `goal.contact_direction` while hovering with all reserves, including the twist from the tool's lever | force / weight | `goal.contact_point`, `goal.contact_direction` (new) |
+| `tilt_range` | upright drones: largest tilt from upright at which the whole hover job still fits (bisection, 30 steps) | tilt / 90 deg | needs `hover_check.attitude_cap_deg` < 180 |
+
+Every report and results JSON now also lists the angular acceleration, the contact force at `goal.contact_point`
+and, for upright drones, the tilt range (`angular_accel_rad_s2`, `contact_force_N`, `tilt_range_deg`). A design that
+fails its hover job reports 0 or less for the first two, like payload and side force.
+
+Rule-breaking designs are pulled toward the same number (fault tolerance, agility, contact force), and toward
+the weakest-direction force for `tilt_range`.
+
+## Checks
+
+`python tests/run_checks.py`: all pass. New checks on all 8 test cases:
+
+| Check | Result |
+|---|---|
+| agility = LP ray shooting (rotor thrust limits, every face's worst point plus random points) | max rel. error 5e-15 |
+| contact force at `goal.contact_point` = LP ray shooting | max rel. error 2e-13 |
+| contact force at an off-centre tool point (0.25, 0.05, -0.10) m = LP ray shooting | max rel. error 7e-13 |
+| tilt range: the job fits just inside it and fails just outside (5 upright cases, 24 designs) | pass |
+| reports: failing designs show no agility, contact force or full tilt range; passing ones reach the required tilt | pass on all 9 configs |
+
+The one-motor-out factors were already checked against LPs.
+
+## Short trial runs
+
+One run each, `--fast --seed 1` (at most 100 generations), so the numbers show direction, not final results.
+Reference: the same run with the old goal.
+
+| Drone | Goal | New goal's number | What it cost (other numbers of the same design) |
+|---|---|---|---|
+| default 8-rotor | fault_tolerance | worst one-motor-out factor 0.68 -> 0.77 | balance 0.98 -> 0.76; mean hover power 838 -> 901 W |
+| default 8-rotor | agility | 111 -> 137 rad/s^2 | balance 0.98 -> 0.71; worst one-motor-out factor 0.68 -> 0.57 |
+| default 8-rotor, tool 0.30 m ahead pressing along +x | contact_force | 14.5 -> 39.2 N (0.78 -> 2.10 x weight) | weakest-direction force 1.47 -> 1.08 x weight; agility 111 -> 45 rad/s^2 |
+| mixed lift + steer (reference: payload goal) | tilt_range | 40.7 -> 40.7 deg | payload 1.14 -> 0.90 x mass. No gain: the sideways thrust of the 4 small steering rotors sets the limit |
+| same, lift rotors allowed 45 deg tilt instead of 25 | tilt_range | 38.1 -> 41.6 deg | payload 1.35 -> 1.14 x mass; same hover power (532 W) |
+
+## Time per design
+
+| Config | Old goal | New goal |
+|---|---|---|
+| default 8-rotor | balance 0.79 ms | fault_tolerance 1.44 ms (the one-motor-out table); agility 0.75 ms; contact_force 0.78 ms |
+| mixed lift + steer | balance 0.66 ms | tilt_range 1.11 ms; contact_force 0.73 ms |
+
+## Not added (see the proposal)
+
+Flight time ranks designs exactly like `efficiency` with a fixed battery; total mass and arm stiffness change only
+with arm length, like `compact`; cost is fixed by the rotors in the config; noise has no tip-speed model. Holding
+one goal at a floor while maximizing another (`requirements.min_<goal>` and a sweep script) is the next step.
+
+---
+
 # opt.py 3.2: fixes from the December 2026 code review, merged into 3.1
 
 On 7 Dec 2026 a code review was run on `opt.py` **3.0**, and the fixes were applied to a 3.0 copy (the

@@ -1,9 +1,10 @@
-# opt.py version 3.2: any fully actuated multirotor
+# opt.py version 3.3: any fully actuated multirotor
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
 edges of the rules, and exports a mixer table and a simulator model. What changed and why: `CHANGELOG.md`.
-Version 3.2 adds the fixes from the December code review (top of `CHANGELOG.md`); it has no new settings.
+Version 3.2 adds the fixes from the December code review. Version 3.3 adds four goals: fault tolerance, agility,
+contact force and tilt range (top of `CHANGELOG.md`).
 To score designs exactly as version 3.0 did, add the settings in `tests/legacy_v30.yaml` to your config.
 
 ```
@@ -23,7 +24,11 @@ Needs `numpy scipy numba pyyaml` (and `plotly` for `--plot`).
 |---|---|
 | Different motors and props on one drone | `rotor_types` + `rotors.layout` (or a `count:` per type) |
 | An upright drone instead of an omnidirectional one | `hover_check.attitude_cap_deg` (180 = every angle, 20 = up to 20° from upright) |
-| Something other than balance to maximize | `goal.objective`: `balance`, `margin`, `payload`, `side_force`, `efficiency`, `compact` |
+| Something other than balance to maximize | `goal.objective`: `balance`, `margin`, `payload`, `side_force`, `efficiency`, `compact`, `fault_tolerance`, `agility`, `contact_force`, `tilt_range` |
+| The best one-motor-out behaviour, not just a pass | `goal.objective: fault_tolerance` |
+| Fast turning about every axis | `goal.objective: agility` (angular acceleration while hovering; counts inertia) |
+| Pressing a probe or tool against a surface | `goal.objective: contact_force`, `goal.contact_point`, `goal.contact_direction` |
+| An upright drone that can lean as far as possible | `goal.objective: tilt_range` |
 | Off-centre parts: payload, camera, second battery | `components` (boxes with size, position, mass) and `hub.position` |
 | A zone that must stay empty (camera view, landing gear) | a component with `mass: 0` |
 | One-way motors that never go below an idle thrust | `motor.max_thrust_reverse: 0`, `motor.idle_thrust` |
@@ -71,8 +76,9 @@ scaled or derived.
 | `<prefix>_best.urdf` | the best design for simulators: mass, inertia, hub, boxes, arms, and one joint per rotor with z along the thrust axis |
 | `<prefix>_config_used.yaml` | the exact settings of the run |
 
-The report always lists payload capacity, side force, hover power, the one-motor-out table and the arm
-stiffness numbers, whatever the goal was. With `--plot` it also saves a 3D view.
+The report always lists payload capacity, side force, angular acceleration, contact force (at
+`goal.contact_point`), hover power, the one-motor-out table and the arm stiffness numbers, and the tilt range for
+upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Limits of the model
 
@@ -90,7 +96,7 @@ stiffness numbers, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.2).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.3).
 - `legacy_v1/`: the original version 1 optimizer with its check, visualization and STL scripts and its saved
   results, kept as they were. Those scripts read version 1 files and carry their own constants, so run them from
   inside `legacy_v1/`.

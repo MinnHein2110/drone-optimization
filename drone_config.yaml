@@ -1,5 +1,5 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.2)
+#  drone_config.yaml  -  settings for opt.py (version 3.3)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)
@@ -20,7 +20,10 @@
 #    requirements    survive a motor failure, minimum flight time, maximum size
 #    power           hover power and flight time
 #
-#  Version 3.2 has no new settings; its fixes are listed at the top of CHANGELOG.md.
+#  New in version 3.3: four more goals (fault_tolerance, agility, contact_force, tilt_range) and
+#    goal.contact_point / goal.contact_direction for the contact_force goal and report line.
+#
+#  Version 3.2 has no new settings; its fixes are listed in CHANGELOG.md.
 #
 #  New in version 3.1 (see CHANGELOG.md):
 #    geometry.refine_clearance_steps   tighter collision estimate for tilted parts
@@ -41,7 +44,18 @@ goal:
                             #   side_force = sideways push in every horizontal direction while hovering (wind, contact)
                             #   efficiency = lowest hover power (longest flight time)
                             #   compact    = smallest distance to the farthest propeller tip
+                            #   fault_tolerance = worst safety factor with any one motor stopped (settings in
+                            #                requirements.motor_failure; needs 7 or more rotors)
+                            #   agility    = angular acceleration available about EVERY axis while hovering at
+                            #                every allowed attitude (instead of the torque reserve), scored as
+                            #                rad/s^2 x control.scaling_length / g
+                            #   contact_force = force a tool at contact_point can press along contact_direction
+                            #                while hovering with all reserves (includes the twist from the tool's lever)
+                            #   tilt_range = upright drones: largest tilt from upright at which the hover job still fits
+                            #                (needs hover_check.attitude_cap_deg below 180)
   payload_position: [0.0, 0.0, 0.0]   # m, where the payload hangs (also used for the payload line in the report)
+  contact_point: [0.0, 0.0, 0.0]      # m, body point where a tool touches a surface (contact_force goal and report)
+  contact_direction: [1.0, 0.0, 0.0]  # body direction the tool presses in; the surface pushes back the other way
   tie_break_balance: 0.02   # small share of the balance score added to the other objectives
 
 rotors:
