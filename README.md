@@ -1,10 +1,12 @@
-# opt.py version 3.3: any fully actuated multirotor
+# opt.py version 3.4: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
 edges of the rules, and exports a mixer table and a simulator model. What changed and why: `CHANGELOG.md`.
 Version 3.2 adds the fixes from the December code review. Version 3.3 adds four goals: fault tolerance, agility,
-contact force and tilt range (top of `CHANGELOG.md`).
+contact force and tilt range. Version 3.4 works out the rotor numbers from real parts with PyThrust (motor
+constants, a propeller data file, a battery model), adds the `flight_time` goal, and adds `parts.py`, which picks
+motors, propellers and batteries for a layout (top of `CHANGELOG.md`).
 To score designs exactly as version 3.0 did, add the settings in `tests/legacy_v30.yaml` to your config.
 
 ```
@@ -12,11 +14,15 @@ python opt.py                                        # the original 8-rotor omni
 python opt.py --config examples/mixed_lift_steer.yaml
 python opt.py --config my.yaml --fast --seed 1       # quick, repeatable trial run
 python opt.py --config my.yaml --evaluate drone_opt_results.json   # re-score saved designs, no search
-python tests/run_checks.py                           # all checks (about 6 minutes)
+python opt.py --config examples/pythrust_hex13.yaml  # real parts: APC 13x6.5E props, 440 Kv motors, 6S4P pack
+python parts.py --config examples/pythrust_hex13.yaml --catalog examples/parts_catalog_example.yaml
+                                                     # which motor / prop / battery suits that layout
+python tests/run_checks.py                           # all checks (about 8 minutes)
 python tests/run_checks.py --old old_opt.py          # also reproduce an earlier version (v2 or v3.0)
 ```
 
-Needs `numpy scipy numba pyyaml` (and `plotly` for `--plot`).
+Needs `numpy scipy numba pyyaml` (and `plotly` for `--plot`). PyThrust is included in `pythrust/`, so nothing else
+needs installing.
 
 ## What you can now describe
 
@@ -34,6 +40,11 @@ Needs `numpy scipy numba pyyaml` (and `plotly` for `--plot`).
 | One-way motors that never go below an idle thrust | `motor.max_thrust_reverse: 0`, `motor.idle_thrust` |
 | A ducted fan | `wake.contraction: 1.0`, duct height as `propeller.thickness`, its own thrust and mass |
 | Thrust from propeller data instead of a typed number | `propeller.thrust_coeff`, `propeller.power_coeff`, `motor.max_rpm` |
+| Real parts: thrust, drag torque, power and response time from the motor, the prop and the battery | `propulsion` (prop file + motor Kv, resistance, no-load current, current limits), `battery` |
+| A battery with voltage sag, a cutoff voltage and a current limit | `battery.cell_file`, `series`, `parallel` (its mass goes into the hub) |
+| The longest hover on the battery | `goal.objective: flight_time` |
+| The heaviest payload that still leaves a hover time | `goal.objective: payload` + `requirements.min_flight_time_min` |
+| Which motor, propeller and battery to buy for a layout | `python parts.py --config ... --catalog my_parts.yaml` |
 | Rotors of one type limited to near-vertical, or to a radius band | that type's `geometry: {tilt_range_deg, radius_min, radius_max}` |
 | Wind or contact force held back | `hover_check.side_force_reserve` |
 | Steering reserve on all three axes at once | `hover_check.torque_reserve_mode: all_axes` |
@@ -58,10 +69,10 @@ top-level `propeller`, `motor`, `arm`, `wake` and `geometry` sections.
 | Wake length, near-field length | airflow rules | `wake.length`, `near_field_length` (scaled with diameter if not given) |
 | Wake contraction (open prop or duct) | airflow rules | `wake.contraction` |
 | Wake air speed | how much a wake hit counts | from thrust and disc area (`wake.strength_scaling`) |
-| Hover efficiency | power, flight time | `propeller.figure_of_merit`, `motor.efficiency` |
+| Hover efficiency | power, flight time | `propeller.figure_of_merit`, `motor.efficiency`, or PyThrust's power curve (`propulsion`) |
 | Arm tube | mass, collisions, stiffness | `arm.diameter`, `linear_density`, `wall_thickness`, `youngs_modulus` |
 | Where it may sit and point | search bounds | `geometry.radius_min/max`, `tilt_range_deg` |
-| Response time | reported only | `motor.time_constant` |
+| Response time | reported, URDF | `motor.time_constant`, or from the motor, prop and rotor inertia (`propulsion`) |
 
 The run prints a rotor table first, showing the values each type actually gets, including anything
 scaled or derived.
@@ -75,6 +86,9 @@ scaled or derived.
 | `<prefix>_mixer.csv` | each rotor's force and torque per newton, and its row of the thrust allocation matrix (for the flight-controller mixer) |
 | `<prefix>_best.urdf` | the best design for simulators: mass, inertia, hub, boxes, arms, and one joint per rotor with z along the thrust axis |
 | `<prefix>_config_used.yaml` | the exact settings of the run |
+| `<prefix>_propulsion.json` | with propulsion data: PyThrust's numbers for each rotor type (full throttle, curve points, fit) and the battery (flight-time table) |
+| `<prefix>_eval_results.json` | with `--evaluate`: the re-scored designs |
+| `<prefix>_parts/` | from `parts.py`: one ready-to-run config per tried combination, opt.py outputs, `parts_ranking.csv` |
 
 The report always lists payload capacity, side force, angular acceleration, contact force (at
 `goal.contact_point`), hover power, the one-motor-out table and the arm stiffness numbers, and the tilt range for
@@ -87,7 +101,12 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 - Static: what forces and twists are possible, not how the drone flies. Motor response time is reported
   but not used; top speed, drag and controller behaviour are not modelled. The URDF export is the way
   to test flight behaviour in a simulator.
-- Hover power is momentum theory. Use it to compare designs; check absolute numbers on a thrust stand.
+- Hover power is momentum theory unless `propulsion` data is given. With data, it is PyThrust's steady-state
+  motor + propeller + battery solution, which PyThrust's authors measured at about 8% on thrust and 7-11% on
+  current against UIUC wind-tunnel tests of APC props; the fitted curve opt.py uses is reported with its error.
+  Rotors are treated as isolated: wakes hitting other rotors or the frame are penalized by the layout rules but do
+  not change the power. Reverse thrust and the idle thrust stay typed numbers.
+- The drag torque is linear in thrust (`c_tau`); PyThrust's torque/thrust drifts a few percent over the thrust range.
 - Boxes are axis-aligned. Arms run straight from the origin to each motor; arm stiffness assumes a round
   tube clamped at `arm.hub_radius`.
 - Rotor types are assigned to rotors in the config; the search places them but does not choose how many
@@ -96,7 +115,10 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.3).
-- `legacy_v1/`: the original version 1 optimizer with its check, visualization and STL scripts and its saved
-  results, kept as they were. Those scripts read version 1 files and carry their own constants, so run them from
-  inside `legacy_v1/`.
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.4).
+- `propulsion.py`: the link to PyThrust (max thrust, drag torque, power curve, response time, flight-time table).
+- `parts.py`: the parts finder.
+- `pythrust/`: [PyThrust](https://github.com/Setuav/PyThrust) 0.7.0 by Setuav, Apache License 2.0, unchanged
+  (see `THIRD_PARTY_NOTICES.md`). `examples/data/`: an APC performance file and a UIUC static test, taken from
+  PyThrust's test data.
+- The version 1 optimizer was removed in 3.4; it is in the git history (commit a0efcb8, folder `legacy_v1/`).

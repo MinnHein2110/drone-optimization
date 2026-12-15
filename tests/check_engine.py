@@ -241,14 +241,16 @@ for x, spin, a in ds:
     pw = a["power"]
     if pw is not None:
         w = np.concatenate((mass * opt.GRAVITY * UP, np.zeros(3)))
-        f = lambda T: float(np.sum(np.where(T >= 0, tab.k_fwd, tab.k_rev) * (T * T + 1e-9) ** 0.75))
+        PP = tab.p_pow     # 1.5 = momentum theory; PyThrust curves (version 3.4) have their own exponent and offset
+        f = lambda T: float(np.sum(np.where(T >= 0, tab.k_fwd, tab.k_rev) * (T * T + 1e-9) ** (PP / 2.0)))
         best = np.inf
         for start in (pw["upright_thrusts"], np.linalg.lstsq(G, w, rcond=None)[0], np.clip(rng.normal(2, 2, N), LO, HI)):
             res = minimize(f, start, method="trust-constr", bounds=list(zip(LO, HI)),
                            constraints=[{"type": "eq", "fun": lambda T: G @ T - w, "jac": lambda T: G}],
                            options={"maxiter": 3000, "gtol": 1e-10, "xtol": 1e-12})
             if np.max(np.abs(G @ res.x - w)) < 1e-6:
-                best = min(best, float(np.sum(np.where(res.x >= 0, tab.k_fwd, tab.k_rev) * np.abs(res.x) ** 1.5)))
+                best = min(best, float(np.sum(np.where(res.x >= 0, tab.k_fwd, tab.k_rev) * np.abs(res.x) ** PP))
+                           + tab.power_offset)
         err_pow = max(err_pow, abs(pw["upright"] - best) / best)
     # 8. compiled face directions = the original SVD route (same safety factor and weakest force)
     fs, ff = opt.build_faces_svd(G), opt.build_faces(G)
@@ -264,8 +266,9 @@ for x, spin, a in ds:
     # 9. compiled hover-power solver = the original SLSQP route (never worse)
     for d in opt.hover_attitudes():
         w = np.concatenate((mass * opt.GRAVITY * d, np.zeros(3)))
-        Tn, Pn = opt.min_power_split(G, w, LO, HI, tab.k_fwd, tab.k_rev)
-        Ts, Ps = opt.min_power_split(G, w, LO, HI, tab.k_fwd, tab.k_rev, solver="slsqp")
+        Tn, Pn = opt.min_power_split(G, w, LO, HI, tab.k_fwd, tab.k_rev, p_pow=tab.p_pow, offset=tab.power_offset)
+        Ts, Ps = opt.min_power_split(G, w, LO, HI, tab.k_fwd, tab.k_rev, solver="slsqp", p_pow=tab.p_pow,
+                                     offset=tab.power_offset)
         if (Tn is None) != (Ts is None):
             err_newton = max(err_newton, 1.0)
         elif Tn is not None:

@@ -1,0 +1,85 @@
+{
+ "goal": {
+  "objective": "payload"
+ },
+ "rotors": {
+  "count": 6,
+  "spin_patterns": [
+   "+-+-+-"
+  ]
+ },
+ "propeller": {
+  "diameter": 0.3302,
+  "thickness": 0.014,
+  "mass": 0.03
+ },
+ "motor": {
+  "diameter": 0.045,
+  "height": 0.03,
+  "mass": 0.12,
+  "max_thrust_reverse": 0.0,
+  "idle_thrust": 0.8
+ },
+ "propulsion": {
+  "prop_file": "../../examples/data/PER3_13x65E.dat",
+  "motor_kv": 440,
+  "motor_resistance": 0.12,
+  "motor_no_load_current": 0.5,
+  "motor_max_current": 30,
+  "esc_resistance": 0.01,
+  "esc_max_current": 30
+ },
+ "battery": {
+  "cell_file": "example",
+  "series": 6,
+  "parallel": 4,
+  "cell_mass": 0.07,
+  "max_thrust_charge": 0.3
+ },
+ "arm": {
+  "diameter": 0.016,
+  "linear_density": 0.09,
+  "hub_radius": 0.08
+ },
+ "hub": {
+  "size": [
+   0.18,
+   0.12,
+   0.1
+  ],
+  "mass": 1.2
+ },
+ "geometry": {
+  "radius_min": 0.22,
+  "radius_max": 0.5,
+  "tilt_range_deg": [
+   0,
+   60
+  ],
+  "clearance": 0.015
+ },
+ "control": {
+  "kappa_max": 80.0
+ },
+ "hover_check": {
+  "attitude_cap_deg": 15,
+  "torque_reserve": [
+   0.2,
+   0.2,
+   0.05
+  ],
+  "weight_margin": 1.0
+ },
+ "requirements": {
+  "min_flight_time_min": 20
+ },
+ "power": {
+  "usable_fraction": 0.85,
+  "avionics_w": 8
+ },
+ "wake": {
+  "length": 0.65,
+  "near_field_length": 0.12,
+  "hub_near_field_length": 0.3
+ }
+}

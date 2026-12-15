@@ -57,11 +57,19 @@ import json
 # one-motor-out safety factor), agility (angular acceleration about every axis while hovering), contact_force
 # (force a tool can press at goal.contact_point along goal.contact_direction) and tilt_range (upright drones: how
 # far from upright the job still fits).  Every report also lists the last three.  Default-config scores are unchanged.
+#
+# Version 3.4 (Dec 2026) takes the rotor numbers from real parts when a `propulsion` section gives a propeller data
+# file and the motor's constants: PyThrust (Apache-2.0, in ./pythrust, called through propulsion.py) works out the
+# max thrust (every motor at full throttle on a sagging battery, held to motor/ESC/pack current limits), c_tau, the
+# electrical power curve P = c0 + k T^p used by the thrust-split power solver, and the response time.  A `battery`
+# section adds a battery model (voltage sag, cutoff, current limit) for flight time, and its mass to the hub.  New
+# goal flight_time; goal payload keeps requirements.min_flight_time_min.  parts.py picks motors, props and
+# batteries for a layout.  Without the new sections every number is the same as in 3.3.
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
         "objective": "balance",           # balance | margin | payload | side_force | efficiency | compact
-                                          # | fault_tolerance | agility | contact_force | tilt_range
+                                          # | fault_tolerance | agility | contact_force | tilt_range | flight_time
         "payload_position": [0.0, 0.0, 0.0],  # m, where the payload hangs (objective: payload, and the report)
         "contact_point": [0.0, 0.0, 0.0],     # m, body point where a tool touches a surface (objective: contact_force)
         "contact_direction": [1.0, 0.0, 0.0], # body direction the tool presses in (the surface pushes back the other way)
@@ -148,12 +156,36 @@ DEFAULT_CONFIG = {
         "max_tip_radius": 0.0,            # m, farthest any propeller tip may be from the origin (0 = off)
         "min_arm_frequency_hz": 0.0,      # lowest allowed bending frequency of any arm (0 = off)
     },
-    "power": {                            # hover power and flight time (momentum theory, comparisons only)
-        "air_density": 1.225,             # kg/m^3 (also used for thrust_coeff and the wake strength)
+    "power": {                            # hover power and flight time (momentum theory unless propulsion data is given)
+        "air_density": 1.225,             # kg/m^3 (also used for thrust_coeff, the wake strength and PyThrust)
         "reverse_power_factor": 1.5,      # reverse thrust costs this many times the forward power
-        "battery_wh": 0.0,                # battery energy (0 = unknown, flight time is then not reported)
-        "usable_fraction": 0.8,           # share of the battery that may be used
+        "battery_wh": 0.0,                # battery energy (0 = unknown, flight time is then not reported); set by battery.cell_file
+        "usable_fraction": 0.8,           # share of the battery that may be used (depth of discharge with battery.cell_file)
         "avionics_w": 5.0,                # electronics power
+    },
+    "propulsion": {                       # v3.4: real motor + propeller data, solved with PyThrust (per rotor type too)
+        "prop_file": None,                # APC performance file (PER3_*.dat) or UIUC static file (*_static_*.txt); None = off
+        "motor_file": None,               # QPROP motor file, or the four numbers below
+        "motor_kv": None,                 # rpm/V
+        "motor_resistance": None,         # ohm, winding resistance
+        "motor_no_load_current": None,    # A
+        "motor_max_current": None,        # A, continuous limit of the motor (None = no limit)
+        "esc_resistance": 0.0,            # ohm, ESC + wiring in series with the motor
+        "esc_max_current": None,          # A, continuous ESC limit (None = no limit)
+        "rotor_inertia": None,            # kg m^2 of propeller + motor rotor (None = estimated from the masses)
+    },
+    "battery": {                          # v3.4: the pack (used with propulsion data, or alone for flight time)
+        "cell_file": None,                # PyThrust cell file (OCV + resistance curves), "example" = PyThrust's sample cell;
+                                          # None = a fixed `voltage` (and power.battery_wh for flight time)
+        "series": 4,                      # cells in series
+        "parallel": 1,                    # cells in parallel
+        "voltage": None,                  # V, fixed pack voltage when there is no cell_file
+        "max_current": None,              # A, pack limit for a fixed-voltage pack (a cell file has its own)
+        "mass": 0.0,                      # kg added to the hub box (0 = the battery is already in hub.mass)
+        "cell_mass": 0.0,                 # kg per cell, added to the hub box x series x parallel
+        "max_thrust_charge": 0.3,         # state of charge at which max thrust is computed (all motors at full throttle)
+        "resistance_factor": 1.0,         # ageing: >1 = worn pack with more internal resistance
+        "capacity_factor": 1.0,           # ageing: <1 = worn pack with less capacity
     },
     "wake": {                             # C5 and the airflow penalty P_aero
         "length": 0.25,                   # m, forward wake length L (reverse length = L*sqrt(T_rev/T_fwd))
@@ -211,7 +243,7 @@ DEFAULT_CONFIG = {
 }
 
 OBJECTIVES = ("balance", "margin", "payload", "side_force", "efficiency", "compact",
-              "fault_tolerance", "agility", "contact_force", "tilt_range")
+              "fault_tolerance", "agility", "contact_force", "tilt_range", "flight_time")
 
 # Sections (and keys) that a rotor type may override.  None = every key of that section.
 _TYPE_KEYS = {
@@ -220,6 +252,7 @@ _TYPE_KEYS = {
     "arm": ("diameter", "linear_density", "own_prop_clearance", "wall_thickness", "youngs_modulus"),
     "wake": ("length", "contraction", "near_field_length", "hub_near_field_length"),
     "geometry": ("radius_min", "radius_max", "tilt_range_deg"),
+    "propulsion": None,
 }
 _COMPONENT_DEFAULTS = {"name": "", "size": None, "position": [0.0, 0.0, 0.0], "mass": 0.0,
                        "solid": True, "blocks_wake": True}
@@ -450,16 +483,39 @@ def _check_config(cfg, user=None):
     need(float(req["min_flight_time_min"]) >= 0 and float(req["max_tip_radius"]) >= 0, "requirements must be >= 0")
     need(float(pw["air_density"]) > 0 and float(pw["reverse_power_factor"]) > 0 and float(pw["battery_wh"]) >= 0
          and 0 < float(pw["usable_fraction"]) <= 1 and float(pw["avionics_w"]) >= 0, "power values are out of range")
-    if float(req["min_flight_time_min"]) > 0:
-        need(float(pw["battery_wh"]) > 0, "requirements.min_flight_time_min needs power.battery_wh")
+    bat = cfg["battery"]
+    has_cells = bat["cell_file"] is not None
+    need(int(bat["series"]) == bat["series"] and bat["series"] >= 1 and int(bat["parallel"]) == bat["parallel"]
+         and bat["parallel"] >= 1, "battery.series and battery.parallel must be whole numbers >= 1")
+    need(float(bat["mass"]) >= 0 and float(bat["cell_mass"]) >= 0, "battery.mass and battery.cell_mass must be >= 0")
+    need(0.0 <= float(bat["max_thrust_charge"]) <= 1.0, "battery.max_thrust_charge must be between 0 and 1")
+    need(float(bat["resistance_factor"]) > 0 and float(bat["capacity_factor"]) > 0,
+         "battery.resistance_factor and capacity_factor must be > 0")
+    need(bat["voltage"] is None or float(bat["voltage"]) > 0, "battery.voltage must be > 0")
+    need(bat["max_current"] is None or float(bat["max_current"]) > 0, "battery.max_current must be > 0")
+    if any(_type_propulsion(cfg, nm)["prop_file"] for nm in [BASE_TYPE] + list(cfg["rotor_types"])):
+        need(has_cells or bat["voltage"] is not None,
+             "propulsion.prop_file needs a battery: battery.cell_file (+ series, parallel) or battery.voltage")
+    if float(req["min_flight_time_min"]) > 0 or goal["objective"] == "flight_time":
+        need(float(pw["battery_wh"]) > 0 or has_cells,
+             "requirements.min_flight_time_min and goal 'flight_time' need power.battery_wh or battery.cell_file")
     if goal["objective"] != "balance":
         need(hc["method"] == "all_attitudes", f"goal.objective '{goal['objective']}' needs hover_check.method 'all_attitudes'")
 
 
-def resolve_rotor_types(cfg):
+def _type_propulsion(cfg, name):
+    """The propulsion settings of one rotor type: top-level values with the type's own on top."""
+    p = dict(cfg["propulsion"])
+    if name != BASE_TYPE:
+        p.update(cfg["rotor_types"].get(name, {}).get("propulsion", {}))
+    return p
+
+
+def resolve_rotor_types(cfg, base_dir=None):
     """
     One flat record per rotor type: the top-level propeller/motor/arm/wake/geometry values with the type's own
     overrides on top.  Returns {name: spec}; the top-level rotor itself is called 'base'.
+    Types with a propulsion.prop_file get max thrust, c_tau, power curve and time constant from PyThrust.
     """
     rho = float(cfg["power"]["air_density"])
     base_D = float(cfg["propeller"]["diameter"])
@@ -507,6 +563,7 @@ def resolve_rotor_types(cfg):
             D_motor=float(M["diameter"]), H_motor=float(M["height"]), m_motor=float(M["mass"]),
             T_fwd=t_fwd, T_rev=float(M["max_thrust_reverse"]), idle=float(M["idle_thrust"]),
             eta=float(M["efficiency"]), tau=float(M["time_constant"]),
+            k_pow=None, p_pow=1.5, c0_pow=0.0, propulsion=_type_propulsion(cfg, name), derived=None,
             D_arm=float(A["diameter"]), rho_arm=float(A["linear_density"]), self_clear=float(A["own_prop_clearance"]),
             arm_wall=float(A["wall_thickness"]), arm_E=float(A["youngs_modulus"]),
             L_wake=wake_len["length"], near_len=wake_len["near_field_length"], hub_near_len=wake_len["hub_near_field_length"],
@@ -527,7 +584,91 @@ def resolve_rotor_types(cfg):
         _need(0 < spec["arm_wall"] <= spec["D_arm"] / 2.0 and spec["arm_E"] > 0,
               f"{where}: arm.wall_thickness must be above 0 and at most half the arm diameter; youngs_modulus > 0")
         out[name] = spec
+    _apply_propulsion(cfg, out, base_dir)
     return out
+
+
+def battery_mass(cfg):
+    """kg the battery block adds to the hub box."""
+    b = cfg["battery"]
+    return float(b["mass"]) + float(b["cell_mass"]) * int(b["series"]) * int(b["parallel"])
+
+
+def _type_counts(cfg):
+    layout = cfg["rotors"]["layout"]
+    names = layout if layout is not None else [BASE_TYPE] * int(cfg["rotors"]["count"])
+    counts = {}
+    for nm in names:
+        counts[nm] = counts.get(nm, 0) + 1
+    return counts
+
+
+def _apply_propulsion(cfg, types, base_dir=None):
+    """
+    Version 3.4: replace the typed thrust / c_tau / power numbers of every rotor type that has a propeller data
+    file by PyThrust's, and set up the battery model.  The results go into PROPULSION (and each spec's 'derived').
+    Worker processes re-import this file; they reuse the parent's numbers through an environment variable.
+    """
+    global PROPULSION
+    counts = _type_counts(cfg)
+    active = {nm: t for nm, t in types.items() if nm in counts and t["propulsion"]["prop_file"]}
+    PROPULSION = None
+    if not active and cfg["battery"]["cell_file"] is None:
+        return
+    base_dir = base_dir or os.getcwd()
+    box_mass = float(cfg["hub"]["mass"]) + battery_mass(cfg) + sum(float(c["mass"]) for c in cfg["components"])
+    hover_w = (box_mass + sum(counts[nm] * (types[nm]["m_prop"] + types[nm]["m_motor"]) for nm in counts)) \
+        * float(cfg["hover_check"]["gravity"])
+    inputs = dict(types={nm: dict(propulsion=t["propulsion"], D_prop=t["D_prop"], m_prop=t["m_prop"],
+                                  m_motor=t["m_motor"], D_motor=t["D_motor"]) for nm, t in active.items()},
+                  counts=counts, battery=cfg["battery"], power=cfg["power"], hover_w=hover_w, base_dir=base_dir)
+    files = []
+    for t in inputs["types"].values():
+        files += [t["propulsion"].get("prop_file"), t["propulsion"].get("motor_file")]
+    files.append(cfg["battery"]["cell_file"])
+    stamp = []
+    for f in files:
+        if f and f != "example":
+            pth = f if os.path.isabs(str(f)) else os.path.join(base_dir, str(f))
+            stamp.append([str(f), os.path.getsize(pth) if os.path.isfile(pth) else -1,
+                          os.path.getmtime(pth) if os.path.isfile(pth) else -1])
+    import hashlib
+    key = hashlib.sha1(json.dumps([inputs, stamp], sort_keys=True, default=str).encode()).hexdigest()
+    cached = os.environ.get("DRONE_OPT_PROPULSION")
+    data = None
+    if cached:
+        try:
+            blob = json.loads(cached)
+            data = blob["data"] if blob.get("key") == key else None
+        except (ValueError, KeyError):
+            data = None
+    if data is None:
+        try:
+            import propulsion as _prop
+        except ImportError as e:
+            raise ImportError("propulsion data needs propulsion.py and the pythrust folder next to opt.py") from e
+        data = _prop.derive(inputs["types"], counts, cfg["battery"], cfg["power"],
+                            float(cfg["power"]["air_density"]), hover_w, base_dir)
+        os.environ["DRONE_OPT_PROPULSION"] = json.dumps(dict(key=key, data=data))
+    for nm, d in data["types"].items():
+        t = types[nm]
+        t["T_fwd"], t["c_tau"] = d["T_fwd"], d["c_tau"]
+        t["k_pow"], t["p_pow"], t["c0_pow"] = d["k_pow"], d["p_pow"], d["c0_pow"]
+        if d["time_constant"] is not None:
+            t["tau"] = d["time_constant"]
+        t["derived"] = d
+        t["notes"] = [n for n in t["notes"] if not n.startswith("drag_torque_coeff") and not n.startswith("max_thrust_forward")
+                      and not n.startswith("c_tau")]
+        t["notes"].append(f"PyThrust: max thrust {d['T_fwd']:.2f} N ({d['full']['limit']}), c_tau {d['c_tau']:.4f} m, "
+                          f"power {d['c0_pow']:.2f} + {d['k_pow']:.3f} T^{d['p_pow']:.3f} W (fit within "
+                          f"{100 * d['fit_error']:.1f}%), time constant "
+                          + ("n/a" if d["time_constant"] is None else f"{1000 * d['time_constant']:.0f} ms"))
+        _need(t["idle"] < t["T_fwd"], f"rotor type '{nm}': idle_thrust is above the max thrust PyThrust finds "
+                                      f"({t['T_fwd']:.2f} N)")
+    PROPULSION = data
+
+
+PROPULSION = None   # PyThrust numbers (version 3.4), set by resolve_rotor_types when propulsion data is given
 
 
 def _config_path_from_argv(argv):
@@ -580,7 +721,7 @@ if CONFIG_PATH:
 # 1. Hardware Parameters & Constants (all taken from the config)
 # =============================================================================
 N = int(CFG["rotors"]["count"])
-ROTOR_TYPES = resolve_rotor_types(CFG)        # name -> flat record of one rotor type
+ROTOR_TYPES = resolve_rotor_types(CFG, os.path.dirname(os.path.abspath(CONFIG_PATH)) if CONFIG_PATH else None)
 LAYOUT = CFG["rotors"]["layout"]              # list of type names (one per rotor) or None = all base rotors
 _BASE = ROTOR_TYPES[BASE_TYPE]
 
@@ -607,7 +748,7 @@ RADIUS_MIN = min(t["r_min"] for t in ROTOR_TYPES.values())
 BOUND = max(t["r_max"] for t in ROTOR_TYPES.values())
 R_HUB = float(CFG["arm"]["hub_radius"])
 
-m_core = float(CFG["hub"]["mass"])
+m_core = float(CFG["hub"]["mass"]) + battery_mass(CFG)   # the hub box carries the battery
 d_clearance = float(CFG["geometry"]["clearance"])
 COM_TOLERANCE = float(CFG["geometry"]["com_tolerance"])
 COM_TARGET = np.array(CFG["geometry"]["com_target"], dtype=float)
@@ -668,6 +809,10 @@ REQ_ARM_HZ = float(CFG["requirements"]["min_arm_frequency_hz"])
 AIR_DENSITY = float(CFG["power"]["air_density"])
 REV_POWER_FACTOR = float(CFG["power"]["reverse_power_factor"])
 BATTERY_WH = float(CFG["power"]["battery_wh"])
+FLIGHT_TABLE = None                       # version 3.4: flight time against power from the battery model
+if PROPULSION is not None and PROPULSION["pack"].get("flight_table"):
+    FLIGHT_TABLE = PROPULSION["pack"]["flight_table"]
+    BATTERY_WH = float(PROPULSION["pack"]["energy_wh"])
 USABLE_FRACTION = float(CFG["power"]["usable_fraction"])
 AVIONICS_W = float(CFG["power"]["avionics_w"])
 
@@ -791,6 +936,13 @@ def rotor_table(n=None):
     v_wake = np.sqrt(t.t_fwd / (2.0 * AIR_DENSITY * area))
     t.wake_w = v_wake / np.max(v_wake) if WAKE_STRENGTH_SCALING else np.ones(n)
     t.k_fwd = 1.0 / (col("fm") * col("eta") * np.sqrt(2.0 * AIR_DENSITY * area))
+    # version 3.4: rotors with propulsion data use PyThrust's fitted curve  P = c0 + k |T|^p  instead
+    has_curve = np.array([s["k_pow"] is not None for s in S])
+    if np.any(has_curve):
+        t.k_fwd = np.where(has_curve, [s["k_pow"] if s["k_pow"] is not None else 0.0 for s in S], t.k_fwd)
+    t.p_pow = col("p_pow")
+    t.c0_pow = col("c0_pow")
+    t.power_offset = float(np.sum(t.c0_pow))
     t.k_rev = t.k_fwd * REV_POWER_FACTOR
     t.time_constant = col("tau")
 
@@ -2005,14 +2157,15 @@ def motor_out_analysis(G, normals, a, t_fwd, t_rev, total_mass, cap=None, tr_sca
 
 
 # =============================================================================
-# 3c. Hover power (momentum theory) and flight time
+# 3c. Hover power (momentum theory or PyThrust's fitted curves) and flight time
 # =============================================================================
 @njit(cache=True)
-def _power_newton(T0, Z, t_lo, t_hi, k_fwd, k_rev, y0, eps):
+def _power_newton(T0, Z, t_lo, t_hi, k_fwd, k_rev, y0, eps, hp):
     """
-    Barrier-Newton solver for   min sum_i k_i * ((T_i^2 + eps)^0.75 - eps^0.75)   with  T = T0 + Z y  inside
-    the thrust limits.  The problem has only N-6 unknowns and is convex, so a few Newton steps per barrier
-    level are enough.  y0 must be strictly inside the limits.  Returns (y, converged).
+    Barrier-Newton solver for   min sum_i k_i * ((T_i^2 + eps)^h_i - eps^h_i)   with  T = T0 + Z y  inside
+    the thrust limits (h_i = p_i / 2: half the power-curve exponent, 0.75 for momentum theory).  The problem has
+    only N-6 unknowns and is convex (p_i > 1), so a few Newton steps per barrier level are enough.  y0 must be
+    strictly inside the limits.  Returns (y, converged).
     """
     n, m = Z.shape
     y = y0.copy()
@@ -2020,11 +2173,13 @@ def _power_newton(T0, Z, t_lo, t_hi, k_fwd, k_rev, y0, eps):
     for i in range(n):
         if not (T[i] > t_lo[i] and T[i] < t_hi[i]):
             return y, False
-    e75 = eps ** 0.75
+    eh = np.empty(n)
+    for i in range(n):
+        eh[i] = eps ** hp[i]
     f0 = 0.0
     for i in range(n):
         k = k_fwd[i] if T[i] >= 0.0 else k_rev[i]
-        f0 += k * ((T[i] * T[i] + eps) ** 0.75 - e75)
+        f0 += k * ((T[i] * T[i] + eps) ** hp[i] - eh[i])
     scale_f = max(f0, 1e-9)
     t = 2.0 * n / scale_f                # barrier weight: the gap to the optimum is 2n / t
     t_end = 2.0 * n / (1e-10 * scale_f)
@@ -2042,9 +2197,11 @@ def _power_newton(T0, Z, t_lo, t_hi, k_fwd, k_rev, y0, eps):
                 a = T[i] * T[i] + eps
                 s_lo = T[i] - t_lo[i]
                 s_hi = t_hi[i] - T[i]
-                val += t * k * (a ** 0.75 - e75) - np.log(s_lo) - np.log(s_hi)
-                q[i] = t * k * 1.5 * T[i] * a ** -0.25 - 1.0 / s_lo + 1.0 / s_hi
-                w[i] = t * k * 1.5 * a ** -1.25 * (0.5 * T[i] * T[i] + eps) + 1.0 / (s_lo * s_lo) + 1.0 / (s_hi * s_hi)
+                h = hp[i]
+                val += t * k * (a ** h - eh[i]) - np.log(s_lo) - np.log(s_hi)
+                q[i] = t * k * (2.0 * h) * T[i] * a ** (h - 1.0) - 1.0 / s_lo + 1.0 / s_hi
+                w[i] = (t * k * (2.0 * h) * a ** (h - 2.0) * ((2.0 * h - 1.0) * T[i] * T[i] + eps)
+                        + 1.0 / (s_lo * s_lo) + 1.0 / (s_hi * s_hi))
             for a_ in range(m):
                 acc = 0.0
                 for i in range(n):
@@ -2078,7 +2235,7 @@ def _power_newton(T0, Z, t_lo, t_hi, k_fwd, k_rev, y0, eps):
                 for i in range(n):
                     Ti = T[i] + step * dT[i]
                     k = k_fwd[i] if Ti >= 0.0 else k_rev[i]
-                    val_new += t * k * ((Ti * Ti + eps) ** 0.75 - e75) - np.log(Ti - t_lo[i]) - np.log(t_hi[i] - Ti)
+                    val_new += t * k * ((Ti * Ti + eps) ** hp[i] - eh[i]) - np.log(Ti - t_lo[i]) - np.log(t_hi[i] - Ti)
                 if val_new <= val - 0.25 * step * dec:
                     moved = True
                     break
@@ -2096,21 +2253,24 @@ def _power_newton(T0, Z, t_lo, t_hi, k_fwd, k_rev, y0, eps):
     return y, ok
 
 
-def min_power_split(G, w, t_lo, t_hi, k_fwd, k_rev, solver="newton"):
+def min_power_split(G, w, t_lo, t_hi, k_fwd, k_rev, solver="newton", p_pow=None, offset=0.0):
     """
-    Thrusts that produce the wrench w with the least electrical power  P = sum_i k_i |T_i|^1.5
-    (k_i from disc area, figure of merit and motor efficiency; reverse thrust costs more).
+    Thrusts that produce the wrench w with the least electrical power  P = offset + sum_i k_i |T_i|^p_i
+    (momentum theory: p = 1.5, k_i from disc area, figure of merit and motor efficiency; with propulsion data
+    k_i, p_i and the thrust-independent offset come from PyThrust; reverse thrust costs more).
     The thrusts giving one wrench leave N-6 free numbers, so this is a tiny smooth convex problem.
     Returns (T, power) or (None, inf) when the wrench cannot be produced within the limits.
     solver: "newton" (compiled barrier method, default) or "slsqp" (the version 3.0 route, kept for the checks).
     """
     n = G.shape[1]
+    pp = np.full(n, 1.5) if p_pow is None else np.asarray(p_pow, dtype=float)
+    hp = np.ascontiguousarray(pp / 2.0)
     T0 = np.linalg.lstsq(G, w, rcond=None)[0]
     scale = float(max(1.0, np.max(np.abs(t_hi)), np.max(np.abs(t_lo))))
     tol = 1e-7 * scale
 
     def power(T):
-        return float(np.sum(np.where(T >= 0.0, k_fwd, k_rev) * np.abs(T) ** 1.5))
+        return float(offset + np.sum(np.where(T >= 0.0, k_fwd, k_rev) * np.abs(T) ** pp))
 
     def inside(T):
         return bool(np.all(T >= t_lo - tol) and np.all(T <= t_hi + tol))
@@ -2138,21 +2298,21 @@ def min_power_split(G, w, t_lo, t_hi, k_fwd, k_rev, solver="newton"):
 
     eps = (1e-4 * scale) ** 2
     if solver == "newton" and margin0 > 1e-9 * scale:
-        y, ok = _power_newton(np.ascontiguousarray(T0), Z, t_lo, t_hi, k_fwd, k_rev, y0, eps)
+        y, ok = _power_newton(np.ascontiguousarray(T0), Z, t_lo, t_hi, k_fwd, k_rev, y0, eps, hp)
         if ok:
             T = np.clip(T0 + Z @ y, t_lo, t_hi)
             return T, power(T)
 
     # general route (also used when the limits leave no room for an interior start)
-    e75 = eps ** 0.75      # subtracted so that forward and reverse branches meet at exactly 0 for T = 0
+    eh = eps ** hp      # subtracted so that forward and reverse branches meet at exactly 0 for T = 0
 
     def f(y):
         T = T0 + Z @ y
-        return float(np.sum(np.where(T >= 0.0, k_fwd, k_rev) * ((T * T + eps) ** 0.75 - e75)))
+        return float(np.sum(np.where(T >= 0.0, k_fwd, k_rev) * ((T * T + eps) ** hp - eh)))
 
     def grad(y):
         T = T0 + Z @ y
-        return Z.T @ (np.where(T >= 0.0, k_fwd, k_rev) * 1.5 * T * (T * T + eps) ** -0.25)
+        return Z.T @ (np.where(T >= 0.0, k_fwd, k_rev) * pp * T * (T * T + eps) ** (hp - 1.0))
 
     cons = [{"type": "ineq",
              "fun": lambda y: np.concatenate((T0 + Z @ y - t_lo, t_hi - T0 - Z @ y)),
@@ -2181,12 +2341,65 @@ def hover_attitudes():
     return dirs
 
 
-def hover_power(G, total_mass, tab):
-    """Electrical hover power [W] at the upright attitude and (for omnidirectional jobs) along the 6 body axes."""
+def hover_operating_points(tab, thrusts):
+    """
+    Version 3.4: throttle, rpm and current of each rotor at the given thrusts (from PyThrust's sampled curve of its
+    type), and the battery current and C-rate at their total power.  None without propulsion data.
+    """
+    if PROPULSION is None:
+        return None
+    rows, total = [], 0.0
+    for i, nm in enumerate(tab.names):
+        d = ROTOR_TYPES[nm]["derived"]
+        T = float(thrusts[i])
+        row = dict(rotor=i + 1, type=nm, thrust_N=T, throttle=None, rpm=None, current_A=None, current_limit_A=None)
+        if d is not None and d["curve"]:
+            c = d["curve"]
+            Ts = np.array([p["thrust"] for p in c])
+            Tq = float(np.clip(abs(T), Ts[0], Ts[-1]))
+            row.update(throttle=float(np.interp(Tq, Ts, [p["throttle"] for p in c])),
+                       rpm=float(np.interp(Tq, Ts, [p["rpm"] for p in c])),
+                       current_A=float(np.interp(Tq, Ts, [p["current"] for p in c])),
+                       current_limit_A=d["i_limit"])
+        rows.append(row)
+        k = tab.k_fwd[i] if T >= 0 else tab.k_rev[i]
+        total += tab.c0_pow[i] + k * abs(T) ** tab.p_pow[i]
+    total += AVIONICS_W
+    amps = crate = None
+    ft = PROPULSION["pack"].get("flight_table")
+    if ft is not None:
+        P = np.array(ft["power"])
+        ok = [j for j, a in enumerate(ft["current"]) if a is not None]
+        if ok and total <= P[ok[-1]]:
+            amps = float(np.interp(total, P[ok], [ft["current"][j] for j in ok]))
+            crate = float(np.interp(total, P[ok], [ft["c_rate"][j] for j in ok]))
+    elif PROPULSION["pack"]["nominal_voltage"]:
+        amps = total / PROPULSION["pack"]["nominal_voltage"]
+    return dict(rotors=rows, battery_current_A=amps, c_rate=crate, power_W=total)
+
+
+def flight_minutes(power_w):
+    """Hover minutes at a constant electrical power (rotors + avionics): the battery model's table (version 3.4)
+    when there is one, else usable Wh / power.  None when the battery is unknown."""
+    if FLIGHT_TABLE is not None:
+        from propulsion import flight_minutes_from_table
+        return flight_minutes_from_table(FLIGHT_TABLE, power_w)
+    return (60.0 * BATTERY_WH * USABLE_FRACTION / power_w) if BATTERY_WH > 0 else None
+
+
+def hover_power(G, total_mass, tab, payload=0.0, lever=None):
+    """
+    Electrical hover power [W] at the upright attitude and (for omnidirectional jobs) along the 6 body axes.
+    payload [kg] at lever (relative to the centre of mass) adds its weight and the moment it makes.
+    """
     powers, thrusts = [], None
     for k, d in enumerate(hover_attitudes()):
-        w = np.concatenate((total_mass * GRAVITY * d, np.zeros(3)))
-        T, P = min_power_split(G, w, tab.t_lo, tab.t_fwd, tab.k_fwd, tab.k_rev)
+        if payload > 0.0:
+            w = np.concatenate(((total_mass + payload) * GRAVITY * d, payload * GRAVITY * np.cross(lever, d)))
+        else:
+            w = np.concatenate((total_mass * GRAVITY * d, np.zeros(3)))
+        T, P = min_power_split(G, w, tab.t_lo, tab.t_fwd, tab.k_fwd, tab.k_rev, p_pow=tab.p_pow,
+                               offset=tab.power_offset)
         if T is None:
             return None
         powers.append(P)
@@ -2194,14 +2407,61 @@ def hover_power(G, total_mass, tab):
             thrusts = T
     powers = np.array(powers)
     mean = float(np.mean(powers))
-    flight = (60.0 * BATTERY_WH * USABLE_FRACTION / (mean + AVIONICS_W)) if BATTERY_WH > 0 else None
+    flight = flight_minutes(mean + AVIONICS_W)
     return dict(upright=float(powers[0]), mean=mean, worst=float(np.max(powers)), best=float(np.min(powers)),
                 upright_thrusts=thrusts, flight_time_min=flight, attitudes=len(powers))
 
 
 def reference_power(tab, mass):
     """Least hover power of the same rotors all pointing straight up and sharing the weight (no limits): the ideal."""
-    return float((mass * GRAVITY) ** 1.5 / np.sqrt(np.sum(tab.k_fwd ** -2.0)))
+    W = mass * GRAVITY
+    p = tab.p_pow
+    if np.all(p == 1.5):
+        return float(W ** 1.5 / np.sqrt(np.sum(tab.k_fwd ** -2.0))) + tab.power_offset
+    # general curves: equal marginal power k_i p_i T_i^(p_i - 1) = lam, sum T_i = W (bisection on lam)
+    def thrusts(lam):
+        return (lam / (tab.k_fwd * p)) ** (1.0 / (p - 1.0))
+    lo, hi = 1e-12, 1.0
+    while np.sum(thrusts(hi)) < W:
+        hi *= 2.0
+    for _ in range(200):
+        mid = np.sqrt(lo * hi)
+        if np.sum(thrusts(mid)) < W:
+            lo = mid
+        else:
+            hi = mid
+    T = thrusts(hi) * W / np.sum(thrusts(hi))
+    return float(np.sum(tab.k_fwd * T ** p)) + tab.power_offset
+
+
+_REF_FLIGHT = {}
+
+
+def reference_flight(tab):
+    """Hover minutes of the ideal (arm-free, straight-up) drone: the scale of goal 'flight_time'."""
+    if tab.n not in _REF_FLIGHT:
+        ref = flight_minutes(reference_power(tab, BOX_MASS_TOTAL + float(np.sum(tab.m_rotor))) + AVIONICS_W)
+        _REF_FLIGHT[tab.n] = ref if ref else 1.0
+    return _REF_FLIGHT[tab.n]
+
+
+def payload_for_flight(G, total_mass, tab, lever, upper):
+    """Largest payload in [0, upper] kg with which the drone still hovers for requirements.min_flight_time_min."""
+    def ok(mp):
+        pw = hover_power(G, total_mass, tab, mp, lever)
+        return pw is not None and pw["flight_time_min"] is not None and pw["flight_time_min"] >= REQ_FLIGHT_MIN
+    if upper <= 0.0 or ok(upper):
+        return upper
+    if not ok(0.0):
+        return 0.0
+    lo, hi = 0.0, upper
+    for _ in range(14):
+        mid = 0.5 * (lo + hi)
+        if ok(mid):
+            lo = mid
+        else:
+            hi = mid
+    return lo
 
 
 def tip_radius(p_prop, u, R_prop):
@@ -2445,7 +2705,8 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
     power = None
     flight_shortfall = 0.0
     wants_goal = is_feasible or force_goal
-    if faces is not None and hover_ok and ((wants_goal and (GOAL == "efficiency" or REQ_FLIGHT_MIN > 0.0)) or detail):
+    if faces is not None and hover_ok and ((wants_goal and (GOAL in ("efficiency", "flight_time") or REQ_FLIGHT_MIN > 0.0))
+                                           or detail):
         power = hover_power(G, total_mass, tab)
     if REQ_FLIGHT_MIN > 0.0 and is_feasible:
         if power is None or power["flight_time_min"] is None:
@@ -2476,6 +2737,9 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
                                      GRAVITY * WEIGHT_MARGIN, np.pi if FULL_SPHERE else ATT_CAP, UP_AXIS)
             if not cap_ok:
                 payload_kg = 0.0       # a design that cannot do the job itself carries nothing
+            elif REQ_FLIGHT_MIN > 0.0 and payload_kg > 0.0 and (is_feasible or detail):
+                # version 3.4: the payload must also leave the required hover time (heavier = more power)
+                payload_kg = payload_for_flight(G, total_mass, tab, PAYLOAD_POS - com_vector, payload_kg)
         if detail or GOAL == "side_force":
             side_force_n = max_side_force(normals, h_Z, c_w, h_tau, weight_req, ATT_CAP, UP_AXIS, weight_light)
             if not cap_ok:
@@ -2503,6 +2767,9 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
         elif GOAL == "efficiency":
             goal_value = (reference_power(tab, BOX_MASS_TOTAL + float(np.sum(tab.m_rotor))) / power["mean"]
                           if power is not None else 0.0)
+        elif GOAL == "flight_time":
+            goal_value = (power["flight_time_min"] / reference_flight(tab)
+                          if power is not None and power["flight_time_min"] is not None else 0.0)
         elif GOAL == "compact":
             goal_value = 1.0 - max_tip / tab.tip_ref
         elif GOAL == "fault_tolerance":
@@ -2540,7 +2807,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
             proxy = max_side_force(normals, h_Z, c_w, h_tau, weight_req, ATT_CAP, UP_AXIS, weight_light) / weight
         elif GOAL == "compact":
             proxy = 1.0 - max_tip / tab.tip_ref
-        elif GOAL == "efficiency" and UPRIGHT_JOB:
+        elif GOAL in ("efficiency", "flight_time") and UPRIGHT_JOB:
             proxy = float(np.sum(tab.t_fwd * np.maximum(UP_AXIS @ u, 0.0)) / np.sum(tab.t_fwd))   # share of thrust that lifts
         elif GOAL == "fault_tolerance" and failure is not None:
             proxy = failure["worst_factor"]
@@ -2898,9 +3165,14 @@ def counting_checks(n):
     if idle_total > 0.6 * weight_guess:
         warnings.append(f"Idle thrust adds up to {idle_total:.1f} N, a large share of the weight; steering "
                         f"downwards will be weak.")
-    if GOAL == "efficiency" and not UPRIGHT_JOB:
-        warnings.append("goal 'efficiency' on an omnidirectional job solves 6 power problems per valid design; "
+    if GOAL in ("efficiency", "flight_time") and not UPRIGHT_JOB:
+        warnings.append(f"goal '{GOAL}' on an omnidirectional job solves 6 power problems per valid design; "
                         "expect a slower search.")
+    if PROPULSION is not None:
+        for nm, d in PROPULSION["types"].items():
+            if d["fit_error"] > 0.08:
+                warnings.append(f"rotor type '{nm}': the power curve fits PyThrust's points only within "
+                                f"{100 * d['fit_error']:.0f}%; hover power is that uncertain.")
     return errors, warnings
 
 
@@ -2923,6 +3195,22 @@ def print_rotor_table(n, out=print):
             f"response {tab.time_constant[i] * 1000:.0f} ms")
         for note in ROTOR_TYPES[nm]["notes"]:
             out(f"             note: {note}")
+        d = ROTOR_TYPES[nm]["derived"]
+        if d is not None:
+            f = d["full"]
+            out(f"             full throttle (all motors, battery at {100 * PROPULSION['pack']['max_thrust_charge']:.0f}% "
+                f"charge, {f['voltage']:.1f} V): {f['rpm']:.0f} rpm, {f['current']:.1f} A, {f['power']:.0f} W, "
+                f"throttle {f['throttle']:.2f} ({f['limit']})")
+    if PROPULSION is not None:
+        pk = PROPULSION["pack"]
+        line = f"Battery: {pk['name']}, {pk['energy_wh']:.0f} Wh, {pk['nominal_voltage']:.1f} V at half charge"
+        if pk.get("max_current") is not None:
+            line += f", max {pk['max_current']:.0f} A"
+        if pk.get("full_throttle_current") is not None:
+            line += f"; all motors at full throttle draw {pk['full_throttle_current']:.0f} A"
+        if battery_mass(CFG) > 0:
+            line += f"; adds {battery_mass(CFG):.3f} kg to the hub"
+        out(line)
     if len(BOX_NAMES) > 1:
         out("Boxes:")
         for b, nm in enumerate(BOX_NAMES):
@@ -3075,6 +3363,7 @@ GOAL_TEXT = {
     "agility": "agility (angular acceleration about every axis while hovering x control.scaling_length / g)",
     "contact_force": "contact_force (force a tool at goal.contact_point can press along goal.contact_direction / weight)",
     "tilt_range": "tilt_range (largest tilt from upright at which the hover job still fits / 90 deg)",
+    "flight_time": "flight_time (hover minutes on the battery / minutes of the ideal arm-free straight-up drone)",
 }
 
 
@@ -3171,16 +3460,28 @@ def validate_and_report(res_x, spin, f=None):
     pw = analysis["power"]
     if pw is not None:
         ref = reference_power(tab, analysis["total_mass"])
-        line = (f"Hover power (momentum theory, best thrust split): upright {pw['upright']:.0f} W"
+        model = "PyThrust motor/prop curves" if np.any(tab.p_pow != 1.5) or tab.power_offset > 0 else "momentum theory"
+        line = (f"Hover power ({model}, best thrust split): upright {pw['upright']:.0f} W"
                 + (f", over {pw['attitudes']} attitudes {pw['best']:.0f}-{pw['worst']:.0f} W (mean {pw['mean']:.0f} W)"
                    if pw["attitudes"] > 1 else "")
                 + f"; {pw['mean'] / ref:.2f} x the same rotors all pointing up at this total mass")
         if pw["flight_time_min"] is not None:
-            line += f"; hover time {pw['flight_time_min']:.1f} min on {BATTERY_WH:g} Wh"
+            line += (f"; hover time {pw['flight_time_min']:.1f} min on {BATTERY_WH:.0f} Wh"
+                     + (" (battery model: sag, cutoff, current limit)" if FLIGHT_TABLE is not None else ""))
             if REQ_FLIGHT_MIN > 0:
                 line += f" (required >= {REQ_FLIGHT_MIN:g})"
         output(line)
         output(f"  Upright hover thrusts [N]: {np.round(pw['upright_thrusts'], 2).tolist()}")
+        hov = hover_operating_points(tab, pw["upright_thrusts"])
+        if hov is not None:
+            for row in hov["rotors"]:
+                if row["current_A"] is not None:
+                    output(f"  rotor {row['rotor']} ({row['type']}): {row['thrust_N']:.2f} N = throttle "
+                           f"{row['throttle']:.2f}, {row['rpm']:.0f} rpm, {row['current_A']:.1f} A"
+                           + (f" of {row['current_limit_A']:.0f} A" if row["current_limit_A"] else ""))
+            if hov["battery_current_A"] is not None:
+                output(f"  Battery while hovering upright: {hov['battery_current_A']:.1f} A"
+                       + (f", {hov['c_rate']:.1f} C per cell" if hov["c_rate"] is not None else ""))
     mf = analysis["motor_failure"]
     if mf is not None:
         cap_txt = "every attitude" if FAIL_CAP >= np.pi - 1e-12 else f"within {np.rad2deg(FAIL_CAP):.0f} deg of upright"
@@ -3232,6 +3533,7 @@ def rotor_rows(res_x, spin):
             "tilt_from_up_deg": float(np.rad2deg(np.arccos(np.clip(float(u[:, i] @ UP_AXIS), -1.0, 1.0)))),
             "prop_diameter_m": float(tab.D_prop[i]),
             "thrust_min_N": float(tab.t_lo[i]), "thrust_max_N": float(tab.t_fwd[i]),
+            "rotor_mass_kg": float(tab.m_rotor[i]),
         })
     return rows
 
@@ -3402,6 +3704,7 @@ def result_record(result, is_best, analysis):
         "raw_x": np.asarray(x).tolist(),
         "rotors": rotor_rows(x, spin),
         "total_mass_kg": float(analysis["total_mass"]),
+        "battery_mass_kg": battery_mass(CFG),
         "centre_of_mass_m": analysis["com_vector"].tolist(),
         "kappa": float(analysis["kappa"]),
         "hover_min_force_N": float(analysis["hover_min_force"]),
@@ -3417,6 +3720,8 @@ def result_record(result, is_best, analysis):
         "hover_power_W": None if pw is None else {k: pw[k] for k in ("upright", "mean", "best", "worst")},
         "hover_time_min": None if pw is None else pw["flight_time_min"],
         "upright_hover_thrusts_N": None if pw is None else np.asarray(pw["upright_thrusts"]).tolist(),
+        "upright_hover_operating_points": (None if pw is None else
+                                           hover_operating_points(rotor_table(len(spin)), pw["upright_thrusts"])),
         "one_motor_out_safety_factors": None if mf is None else [float(v) for v in mf["safety_factors"]],
         "one_motor_out_full_control": None if mf is None else [bool(v) for v in mf["full_control"]],
         "arm_bending_frequency_hz": None if analysis["arm_frequency_hz"] is None else analysis["arm_frequency_hz"].tolist(),
@@ -3554,18 +3859,24 @@ def evaluate_saved(path, do_plot=False):
         saved = [saved]
     print(f"Re-evaluating {len(saved)} saved design(s) from {path} with the current config.")
     prefix = str(CFG["output"]["prefix"])
+    records = []
     for k, rec in enumerate(saved):
         x = np.array(rec["raw_x"], dtype=float)
         spin = np.array(rec["spin"], dtype=float)
         print(f"\n=== Saved design {k + 1}/{len(saved)}: spin {spin} ===")
         print_rotor_table(len(spin))
         fin = validate_and_report(x, spin)
+        records.append(result_record({"res": SimpleNamespace(x=x), "spin": spin}, k == 0, fin))
         if do_plot:
             r, u = get_vectors(x)
             spin_str = "_".join(["1" if s > 0 else "0" for s in spin])
             filepath = f"{prefix}_eval_{k + 1}_spin_{spin_str}.html"
             plot_configuration(r, u, spin, fin["sigma_min_W"], filepath)
             print(f"Saved interactive 3D plot to {filepath}")
+    # version 3.4: the re-scored numbers as JSON too (the parts finder reads them)
+    with open(f"{prefix}_eval_results.json", "w") as jf:
+        json.dump(records, jf, indent=4)
+    print(f"Saved the re-scored designs to {prefix}_eval_results.json")
 
 
 if __name__ == "__main__":
@@ -3960,6 +4271,10 @@ if __name__ == "__main__":
             print(msg)
             f.write(msg + "\n")
 
+    if PROPULSION is not None:
+        with open(f'{prefix}_propulsion.json', 'w') as pf:
+            json.dump(PROPULSION, pf, indent=2)
+        print(f"Saved the PyThrust motor, propeller and battery numbers to {prefix}_propulsion.json")
     if json_results:
         with open(f'{prefix}_results.json', 'w') as jf:
             json.dump(json_results, jf, indent=4)
