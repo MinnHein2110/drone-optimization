@@ -1,5 +1,5 @@
 """
-Parts finder (version 3.4): which motor, propeller and battery suit a drone that opt.py has laid out.
+Parts finder (version 3.5): which motor, propeller and battery suit a drone that opt.py has laid out.
 
 opt.py works out WHERE the rotors go for given parts.  This script works the other way round: for a design that opt.py
 found, it tries every combination of the motors, propellers and batteries in a catalog file and ranks them.
@@ -26,15 +26,19 @@ outputs, and parts_ranking.csv / parts_ranking.json.
 
 Catalog file (YAML; paths relative to the catalog file):
 
-    motors:
+    motors:                                    # resistance / no_load_current may be left out (estimated)
       - {name: "MN4014 400Kv", kv: 400, resistance: 0.11, no_load_current: 0.6, max_current: 30, mass: 0.15}
       - {name: "my motor", motor_file: motors/my_motor.qprop, max_current: 25, mass: 0.12}
-    props:                                     # diameter comes from the data file
-      - {name: "APC 13x6.5E", file: data/PER3_13x65E.dat, mass: 0.030}
-    batteries:                                 # series / parallel may be lists: every combination is tried
+    props:                                     # the name on the propeller (looked up, see lookup.py) or a data file
+      - {prop: "APC 13x6.5E", mass: 0.030}
+      - {name: "my test", file: data/PER3_13x65E.dat, mass: 0.030}
+    batteries:                                 # the label; or a cell file (series / parallel may be lists)
+      - {pack: "6S 5000mAh 50C 750g"}
+      - {pack: ["6S 8000mAh 25C 1100g", "6S 10000mAh 25C 1350g"]}
       - {name: "Li-ion 21700", cell_file: example, series: [4, 6], parallel: [2, 3, 4], cell_mass: 0.070}
       - {name: "LiPo 6S 5000", voltage: 22.2, capacity_wh: 111, max_current: 250, mass: 0.75}
     esc: {resistance: 0.01, max_current: 40}   # optional, for every motor
+    prop_data_dir: my_tests                    # optional: your own propeller test tables
 """
 import argparse
 import copy
@@ -51,6 +55,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import propulsion as prop_mod  # noqa: E402
+import lookup  # noqa: E402
 
 try:
     import yaml
@@ -97,23 +102,50 @@ def expand_catalog(cat, cat_dir):
         m.setdefault("name", f"motor {i + 1}")
         if m.get("motor_file"):
             m["motor_file"] = absolute(m["motor_file"], cat_dir)
-        elif any(m.get(k) is None for k in ("kv", "resistance", "no_load_current")):
-            raise ValueError(f"catalog motor '{m['name']}' needs kv, resistance and no_load_current (or motor_file)")
+        elif m.get("kv") is None or (m.get("max_current") is None
+                                     and any(m.get(k) is None for k in ("resistance", "no_load_current"))):
+            raise ValueError(f"catalog motor '{m['name']}' needs kv and max_current (resistance and no_load_current "
+                             "are estimated when left out), or motor_file")
         if m.get("mass") is None:
             raise ValueError(f"catalog motor '{m['name']}' needs its mass (kg)")
         motors.append(m)
+    data_dir = absolute(cat.get("prop_data_dir"), cat_dir)
+    folders = [data_dir] if data_dir else [d for d in [os.path.join(cat_dir, "prop_data")] if os.path.isdir(d)]
     for i, p in enumerate(cat.get("props") or []):
         p = dict(p)
-        p.setdefault("name", f"prop {i + 1}")
-        if not p.get("file") or p.get("mass") is None:
-            raise ValueError(f"catalog prop '{p['name']}' needs a data file (file:) and its mass (kg)")
-        p["file"] = absolute(p["file"], cat_dir)
-        if "_static_" in os.path.basename(p["file"]).lower() and not p.get("diameter"):
-            raise ValueError(f"catalog prop '{p['name']}': a UIUC file carries no diameter; add diameter: (m)")
-        p["diameter"] = prop_mod.load_propeller(p["file"], p.get("diameter") or 0.25).diameter_m
+        p.setdefault("name", p.get("prop") or f"prop {i + 1}")
+        if not (p.get("file") or p.get("prop")) or p.get("mass") is None:
+            raise ValueError(f"catalog prop '{p['name']}' needs its name (prop: \"APC 13x6.5E\") or a data file "
+                             "(file:), and its mass (kg)")
+        if p.get("prop"):          # version 3.5: looked up now, so that a missing propeller stops here
+            try:
+                _, info = lookup.find_prop(p["prop"], p.get("source", "auto"), folders, bool(p.get("strict")))
+            except lookup.LookupError_ as e:
+                raise ValueError(f"catalog prop '{p['name']}': {e}") from None
+            print(f"  {info['summary']}")
+            for w in info["warnings"]:
+                print(f"    warning: {w}")
+            p["diameter"] = info["diameter_m"]
+            p["file"] = None
+            p["prop_data_dir"] = folders[0] if folders else None
+        else:
+            p["file"] = absolute(p["file"], cat_dir)
+            if "_static_" in os.path.basename(p["file"]).lower() and not p.get("diameter"):
+                raise ValueError(f"catalog prop '{p['name']}': a UIUC file carries no diameter; add diameter: (m)")
+            p["diameter"] = prop_mod.load_propeller(p["file"], p.get("diameter") or 0.25).diameter_m
         props.append(p)
     for i, b in enumerate(cat.get("batteries") or []):
         b = dict(b)
+        if b.get("pack"):          # version 3.5: the label(s)
+            for label in (b["pack"] if isinstance(b["pack"], list) else [b["pack"]]):
+                parsed = lookup.parse_pack(label)
+                mass = b.get("mass") if not isinstance(b["pack"], list) and b.get("mass") is not None \
+                    else parsed["mass_kg"]
+                if mass is None:
+                    raise ValueError(f"catalog battery '{label}': add the weight to the label (e.g. '750g') or mass:")
+                batteries.append(dict(b, pack=label, name=b.get("name") if not isinstance(b["pack"], list)
+                                      and b.get("name") else label, mass=float(mass)))
+            continue
         b.setdefault("name", f"battery {i + 1}")
         if b.get("cell_file") is not None:
             b["cell_file"] = absolute(b["cell_file"], cat_dir)
@@ -133,22 +165,32 @@ def expand_catalog(cat, cat_dir):
 
 def battery_block(b):
     """(battery section, power overrides, battery mass) for one catalog battery."""
+    if b.get("pack"):
+        sec = dict(pack=b["pack"], cell_file=None, voltage=None, max_current=None, mass=float(b["mass"]),
+                   cell_mass=0.0, cell_resistance=b.get("cell_resistance"))
+        for k in ("max_thrust_charge", "resistance_factor", "capacity_factor"):
+            if k in b:
+                sec[k] = b[k]
+        return sec, {}, sec["mass"]
     if b.get("cell_file") is not None:
-        sec = dict(cell_file=b["cell_file"], series=b["series"], parallel=b["parallel"], voltage=None,
+        sec = dict(pack=None, cell_file=b["cell_file"], series=b["series"], parallel=b["parallel"], voltage=None,
                    max_current=None, mass=float(b.get("mass", 0.0)), cell_mass=float(b.get("cell_mass", 0.0)))
         for k in ("max_thrust_charge", "resistance_factor", "capacity_factor"):
             if k in b:
                 sec[k] = b[k]
         mass = sec["mass"] + sec["cell_mass"] * sec["series"] * sec["parallel"]
         return sec, {}, mass
-    sec = dict(cell_file=None, voltage=float(b["voltage"]), max_current=b.get("max_current"),
+    sec = dict(pack=None, cell_file=None, voltage=float(b["voltage"]), max_current=b.get("max_current"),
                mass=float(b.get("mass", 0.0)), cell_mass=0.0)
     return sec, {"battery_wh": float(b["capacity_wh"])}, sec["mass"]
 
 
 def old_battery_mass(cfg):
     b = cfg.get("battery") or {}
-    return float(b.get("mass", 0.0)) + float(b.get("cell_mass", 0.0)) * int(b.get("series", 4)) * int(b.get("parallel", 1))
+    m = float(b.get("mass", 0.0)) + float(b.get("cell_mass", 0.0)) * int(b.get("series", 4)) * int(b.get("parallel", 1))
+    if m == 0.0 and b.get("pack"):
+        m = lookup.parse_pack(b["pack"])["mass_kg"] or 0.0
+    return m
 
 
 def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix):
@@ -156,9 +198,11 @@ def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix):
     c = copy.deepcopy(base_cfg)
     # existing relative paths keep pointing at the same files
     for sec in [c.get("propulsion") or {}] + [(t or {}).get("propulsion") or {} for t in (c.get("rotor_types") or {}).values()]:
-        for k in ("prop_file", "motor_file"):
+        for k in ("prop_file", "motor_file", "prop_data_dir"):
             if sec.get(k):
                 sec[k] = absolute(sec[k], cfg_dir)
+    if not (c.get("propulsion") or {}).get("prop_data_dir") and os.path.isdir(os.path.join(cfg_dir, "prop_data")):
+        c.setdefault("propulsion", {})["prop_data_dir"] = os.path.join(cfg_dir, "prop_data")
     if (c.get("battery") or {}).get("cell_file"):
         c["battery"]["cell_file"] = absolute(c["battery"]["cell_file"], cfg_dir)
     if rtype == BASE_TYPE:
@@ -166,7 +210,10 @@ def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix):
     else:
         target = c.setdefault("rotor_types", {}).setdefault(rtype, {})
     pr = target.setdefault("propeller", {})
-    pr["diameter"] = float(prop["diameter"])
+    if prop.get("prop"):
+        pr.pop("diameter", None)          # comes from the name
+    else:
+        pr["diameter"] = float(prop["diameter"])
     pr["mass"] = float(prop["mass"])
     for k in ("thrust_coeff", "power_coeff"):
         pr.pop(k, None)
@@ -177,11 +224,16 @@ def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix):
             mo[k] = float(motor[k])
     mo.pop("max_rpm", None)
     pu = target.setdefault("propulsion", {})
-    pu.update(prop_file=prop["file"], motor_file=motor.get("motor_file"), motor_kv=motor.get("kv"),
+    pu.update(prop=prop.get("prop"), prop_file=prop.get("file"), motor_file=motor.get("motor_file"),
+              motor_kv=motor.get("kv"),
               motor_resistance=motor.get("resistance"), motor_no_load_current=motor.get("no_load_current"),
               motor_max_current=motor.get("max_current"),
               esc_resistance=float(esc.get("resistance", motor.get("esc_resistance", 0.0)) or 0.0),
               esc_max_current=esc.get("max_current", motor.get("esc_max_current")))
+    if prop.get("prop"):
+        pu.update(prop_source=prop.get("source", "auto"), prop_strict=bool(prop.get("strict")))
+        if prop.get("prop_data_dir"):
+            pu["prop_data_dir"] = prop["prop_data_dir"]
     sec, pw, _ = battery_block(bat)
     c["battery"] = {**(c.get("battery") or {}), **sec}
     if pw:
@@ -242,7 +294,9 @@ def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc):
         t_req = t_fwd_old * (m_new / m_old) / s_old
         row = dict(combo=name, motor=mo["name"], prop=pr["name"], battery=ba["name"], prop_diameter_m=pr["diameter"],
                    mass_kg=m_new, battery_mass_kg=bat_mass, required_max_thrust_N=t_req)
-        p = dict(prop_file=pr["file"], motor_file=mo.get("motor_file"), motor_kv=mo.get("kv"),
+        p = dict(prop=pr.get("prop"), prop_source=pr.get("source", "auto"), prop_strict=bool(pr.get("strict")),
+                 prop_data_dir=pr.get("prop_data_dir"), prop_file=pr.get("file"),
+                 motor_file=mo.get("motor_file"), motor_kv=mo.get("kv"),
                  motor_resistance=mo.get("resistance"), motor_no_load_current=mo.get("no_load_current"),
                  motor_max_current=mo.get("max_current"),
                  esc_resistance=float(esc.get("resistance", 0.0) or 0.0), esc_max_current=esc.get("max_current"),

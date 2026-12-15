@@ -65,6 +65,14 @@ import json
 # section adds a battery model (voltage sag, cutoff, current limit) for flight time, and its mass to the hub.  New
 # goal flight_time; goal payload keeps requirements.min_flight_time_min.  parts.py picks motors, props and
 # batteries for a layout.  Without the new sections every number is the same as in 3.3.
+#
+# Version 3.5 (Dec 2026) takes the parts by the names printed on them: propulsion.prop "APC 13x6.5E" (lookup.py
+# finds the propeller in your own test tables, the UIUC wind-tunnel tests and APC's calculated files, compares them,
+# uses the most trustworthy and reports how far they disagree; the diameter comes from the name), battery.pack
+# "6S 5000mAh 50C 750g" (generic LiPo / Li-ion curves; the label weight goes into the hub box), and a motor's
+# missing winding resistance / no-load current is estimated from its max current.  No propeller data ships with
+# the code any more: it is downloaded on first use into ~/.drone_opt/data.  Configs without the new keys give the
+# same numbers as 3.4.
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -164,17 +172,23 @@ DEFAULT_CONFIG = {
         "avionics_w": 5.0,                # electronics power
     },
     "propulsion": {                       # v3.4: real motor + propeller data, solved with PyThrust (per rotor type too)
-        "prop_file": None,                # APC performance file (PER3_*.dat) or UIUC static file (*_static_*.txt); None = off
+        "prop": None,                     # v3.5: the propeller's name, e.g. "APC 13x6.5E": found in APC / UIUC / your data
+        "prop_source": "auto",            # auto (your test > UIUC test > APC calculation), measured, calculated, apc, uiuc, user
+        "prop_strict": False,             # true = exact maker, size and type only (no nearest-size fallback)
+        "prop_data_dir": None,            # folder with your own test tables (None = ./prop_data next to the config, if any)
+        "prop_file": None,                # or a data file: APC PER3_*.dat or UIUC *_static_*.txt; None = off
         "motor_file": None,               # QPROP motor file, or the four numbers below
         "motor_kv": None,                 # rpm/V
-        "motor_resistance": None,         # ohm, winding resistance
-        "motor_no_load_current": None,    # A
+        "motor_resistance": None,         # ohm, winding resistance (None = estimated from motor_max_current, v3.5)
+        "motor_no_load_current": None,    # A (None = estimated from motor_max_current, v3.5)
         "motor_max_current": None,        # A, continuous limit of the motor (None = no limit)
         "esc_resistance": 0.0,            # ohm, ESC + wiring in series with the motor
         "esc_max_current": None,          # A, continuous ESC limit (None = no limit)
         "rotor_inertia": None,            # kg m^2 of propeller + motor rotor (None = estimated from the masses)
     },
     "battery": {                          # v3.4: the pack (used with propulsion data, or alone for flight time)
+        "pack": None,                     # v3.5: the label, e.g. "6S 5000mAh 50C 750g" (cells, capacity, C rating, weight)
+        "cell_resistance": None,          # ohm per cell for `pack` (None = estimated from the capacity)
         "cell_file": None,                # PyThrust cell file (OCV + resistance curves), "example" = PyThrust's sample cell;
                                           # None = a fixed `voltage` (and power.battery_wh for flight time)
         "series": 4,                      # cells in series
@@ -484,7 +498,14 @@ def _check_config(cfg, user=None):
     need(float(pw["air_density"]) > 0 and float(pw["reverse_power_factor"]) > 0 and float(pw["battery_wh"]) >= 0
          and 0 < float(pw["usable_fraction"]) <= 1 and float(pw["avionics_w"]) >= 0, "power values are out of range")
     bat = cfg["battery"]
-    has_cells = bat["cell_file"] is not None
+    has_cells = bat["cell_file"] is not None or bool(bat["pack"])
+    if bat["pack"]:
+        need(bat["cell_file"] is None, "battery: give pack (the label) or cell_file, not both")
+        try:
+            _lookup().parse_pack(bat["pack"])
+        except ValueError as e:
+            raise ValueError(f"Config problem: battery.pack: {e}") from None
+    need(bat["cell_resistance"] is None or float(bat["cell_resistance"]) > 0, "battery.cell_resistance must be > 0")
     need(int(bat["series"]) == bat["series"] and bat["series"] >= 1 and int(bat["parallel"]) == bat["parallel"]
          and bat["parallel"] >= 1, "battery.series and battery.parallel must be whole numbers >= 1")
     need(float(bat["mass"]) >= 0 and float(bat["cell_mass"]) >= 0, "battery.mass and battery.cell_mass must be >= 0")
@@ -493,14 +514,40 @@ def _check_config(cfg, user=None):
          "battery.resistance_factor and capacity_factor must be > 0")
     need(bat["voltage"] is None or float(bat["voltage"]) > 0, "battery.voltage must be > 0")
     need(bat["max_current"] is None or float(bat["max_current"]) > 0, "battery.max_current must be > 0")
-    if any(_type_propulsion(cfg, nm)["prop_file"] for nm in [BASE_TYPE] + list(cfg["rotor_types"])):
+    for nm in [BASE_TYPE] + list(cfg["rotor_types"]):
+        tp = _type_propulsion(cfg, nm)
+        where = "propulsion" if nm == BASE_TYPE else f"rotor_types.{nm}.propulsion"
+        need(not (tp["prop"] and tp["prop_file"]), f"{where}: give prop (the name) or prop_file, not both")
+        if tp["prop"]:
+            try:
+                _lookup().PropSpec(tp["prop"])
+            except ValueError as e:
+                raise ValueError(f"Config problem: {where}.prop: {e}") from None
+        src = str(tp["prop_source"]).lower()
+        need(src in ("auto", "measured", "calculated", "apc", "uiuc", "user") or ":" in src,
+             f"{where}.prop_source must be auto, measured, calculated, apc, uiuc, user or a data id like 'uiuc:...'")
+    if any(_has_prop(_type_propulsion(cfg, nm)) for nm in [BASE_TYPE] + list(cfg["rotor_types"])):
         need(has_cells or bat["voltage"] is not None,
-             "propulsion.prop_file needs a battery: battery.cell_file (+ series, parallel) or battery.voltage")
+             "propulsion data needs a battery: battery.pack (the label), battery.cell_file (+ series, parallel) "
+             "or battery.voltage")
     if float(req["min_flight_time_min"]) > 0 or goal["objective"] == "flight_time":
         need(float(pw["battery_wh"]) > 0 or has_cells,
-             "requirements.min_flight_time_min and goal 'flight_time' need power.battery_wh or battery.cell_file")
+             "requirements.min_flight_time_min and goal 'flight_time' need power.battery_wh, battery.pack or battery.cell_file")
     if goal["objective"] != "balance":
         need(hc["method"] == "all_attitudes", f"goal.objective '{goal['objective']}' needs hover_check.method 'all_attitudes'")
+
+
+def _lookup():
+    """lookup.py (version 3.5: propeller names, battery labels), next to this file."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import lookup
+    return lookup
+
+
+def _has_prop(p):
+    return bool(p.get("prop") or p.get("prop_file"))
 
 
 def _type_propulsion(cfg, name):
@@ -519,6 +566,8 @@ def resolve_rotor_types(cfg, base_dir=None):
     """
     rho = float(cfg["power"]["air_density"])
     base_D = float(cfg["propeller"]["diameter"])
+    if cfg["propulsion"]["prop"]:                 # version 3.5: the size is in the name ("APC 13x6.5E" = 13 in)
+        base_D = _lookup().prop_diameter_m(cfg["propulsion"]["prop"])
     scale_on = bool(cfg["rotors"]["similarity_scaling"])
     out = {}
     for name in [BASE_TYPE] + list(cfg["rotor_types"]):
@@ -531,6 +580,13 @@ def resolve_rotor_types(cfg, base_dir=None):
         P, M, A, W, Gm = sec["propeller"], sec["motor"], sec["arm"], sec["wake"], sec["geometry"]
         notes = []
         D = float(P["diameter"])
+        typed_prop = _type_propulsion(cfg, name)["prop"]
+        if typed_prop:
+            D_named = _lookup().prop_diameter_m(typed_prop)
+            said = "" if abs(D - float(DEFAULT_CONFIG["propeller"]["diameter"])) < 1e-12 or abs(D_named - D) < 1e-9 \
+                else f"; propeller.diameter {D:.4f} m is not used"
+            notes.append(f"propeller diameter {D_named:.4f} m ({D_named / 0.0254:g} in) from '{typed_prop}'{said}")
+            D = D_named
         ratio = D / base_D
         c_tau = float(P["drag_torque_coeff"])
         fm = float(P["figure_of_merit"])
@@ -589,9 +645,12 @@ def resolve_rotor_types(cfg, base_dir=None):
 
 
 def battery_mass(cfg):
-    """kg the battery block adds to the hub box."""
+    """kg the battery block adds to the hub box (version 3.5: the weight on a battery.pack label counts too)."""
     b = cfg["battery"]
-    return float(b["mass"]) + float(b["cell_mass"]) * int(b["series"]) * int(b["parallel"])
+    m = float(b["mass"]) + float(b["cell_mass"]) * int(b["series"]) * int(b["parallel"])
+    if m == 0.0 and b.get("pack"):
+        m = _lookup().parse_pack(b["pack"])["mass_kg"] or 0.0
+    return m
 
 
 def _type_counts(cfg):
@@ -611,9 +670,9 @@ def _apply_propulsion(cfg, types, base_dir=None):
     """
     global PROPULSION
     counts = _type_counts(cfg)
-    active = {nm: t for nm, t in types.items() if nm in counts and t["propulsion"]["prop_file"]}
+    active = {nm: t for nm, t in types.items() if nm in counts and _has_prop(t["propulsion"])}
     PROPULSION = None
-    if not active and cfg["battery"]["cell_file"] is None:
+    if not active and cfg["battery"]["cell_file"] is None and not cfg["battery"]["pack"]:
         return
     base_dir = base_dir or os.getcwd()
     box_mass = float(cfg["hub"]["mass"]) + battery_mass(cfg) + sum(float(c["mass"]) for c in cfg["components"])
@@ -3201,6 +3260,15 @@ def print_rotor_table(n, out=print):
             out(f"             full throttle (all motors, battery at {100 * PROPULSION['pack']['max_thrust_charge']:.0f}% "
                 f"charge, {f['voltage']:.1f} V): {f['rpm']:.0f} rpm, {f['current']:.1f} A, {f['power']:.0f} W, "
                 f"throttle {f['throttle']:.2f} ({f['limit']})")
+            pdata = d.get("prop_data")
+            if pdata:                          # version 3.5: where the propeller numbers came from
+                out(f"             prop data: {pdata['summary']}")
+                for w in pdata["warnings"]:
+                    out(f"             warning: {w}")
+                for w in pdata["notes"]:
+                    out(f"             note: {w}")
+            for w in d.get("motor_notes") or []:
+                out(f"             note: {w}")
     if PROPULSION is not None:
         pk = PROPULSION["pack"]
         line = f"Battery: {pk['name']}, {pk['energy_wh']:.0f} Wh, {pk['nominal_voltage']:.1f} V at half charge"
@@ -3211,6 +3279,11 @@ def print_rotor_table(n, out=print):
         if battery_mass(CFG) > 0:
             line += f"; adds {battery_mass(CFG):.3f} kg to the hub"
         out(line)
+        for w in pk.get("notes") or []:
+            out(f"         note: {w}")
+        if CFG["battery"]["pack"] and battery_mass(CFG) == 0:
+            out("         note: no weight on the battery label (e.g. '750g') or in battery.mass: "
+                "taken as already included in hub.mass")
     if len(BOX_NAMES) > 1:
         out("Boxes:")
         for b, nm in enumerate(BOX_NAMES):

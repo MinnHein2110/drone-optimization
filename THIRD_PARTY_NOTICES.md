@@ -17,9 +17,20 @@
 PyThrust's motor model follows Mark Drela's QPROP formulation (MIT). `propulsion.py` in this repository is new
 code that calls PyThrust; it is not part of PyThrust.
 
-## Propeller data in examples/data/
+## Propeller data (downloaded, not included)
 
-- `PER3_13x65E.dat`: APC's published performance data for the 13x6.5E propeller (APC Propellers), as included in
-  PyThrust's test data.
-- `apce_10x5_static_pg0819.txt`: a static test of an APC 10x5E propeller from the UIUC Propeller Data Site
-  (University of Illinois, https://m-selig.ae.illinois.edu/props/propDB.html), as included in PyThrust's test data.
+This repository ships no propeller data. `lookup.py` downloads it, on first use, into the user's own data folder
+(`~/.drone_opt/data` or `$DRONE_OPT_DATA`):
+
+- APC propeller performance files (`PER3_*.dat`), from https://www.apcprop.com/technical-information/file-downloads/
+  (Landing Products, Inc.). APC's site terms allow viewing and downloading for your own non-commercial use and do
+  not allow reproduction or distribution, which is why the files are not part of this repository. Do not commit or
+  pass on the downloaded files.
+- UIUC Propeller Data Site (University of Illinois at Urbana-Champaign, Applied Aerodynamics Group,
+  https://m-selig.ae.illinois.edu/props/propDB.html): the volume index pages and individual static test files.
+  Please cite it as the site asks if you publish results that use it, e.g. Brandt, J.B., Deters, R.W., Ananda,
+  G.K., Dantsker, O.D. and Selig, M.S., UIUC Propeller Database, Vols 1-4, University of Illinois at
+  Urbana-Champaign, Department of Aerospace Engineering, retrieved from https://m-selig.ae.illinois.edu/props/propDB.html.
+
+Earlier versions (3.4) included one APC file (`PER3_13x65E.dat`) and one UIUC file in `examples/data/`; they were
+removed in 3.5 and remain only in the git history.
