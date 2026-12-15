@@ -1,0 +1,6 @@
+# Plotly plots saved by the optimizer are generated output, not source: keep them out of the language bar
+*.html linguist-generated=true
+# PyThrust (Apache-2.0) is kept unchanged as a third-party copy
+pythrust/** linguist-vendored=true
+# propeller data files
+examples/data/** linguist-vendored=true

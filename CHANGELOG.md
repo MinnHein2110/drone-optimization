@@ -1,3 +1,87 @@
+# opt.py 3.4: real motor, propeller and battery data with PyThrust (15 Dec 2026)
+
+Until 3.3 every rotor was described by typed numbers: max thrust, drag torque per newton (`c_tau`), figure of merit
+and motor efficiency (constant), and the battery by its Wh. Version 3.4 can work these out from real parts with
+[PyThrust](https://github.com/Setuav/PyThrust) 0.7.0 (Apache-2.0, copied unchanged into `pythrust/`; see
+`THIRD_PARTY_NOTICES.md`). Without the new sections, every number is the same as in 3.3 (checked: 10 configs x 200
+designs, every number including the report-only ones, difference exactly 0).
+
+## What PyThrust now decides (new `propulsion` section, per rotor type too)
+
+Give a propeller data file (APC `PER3_*.dat` or a UIUC static test) and the motor's Kv, winding resistance and
+no-load current (or a QPROP motor file), plus current limits. `propulsion.py` then computes, once when the config
+is loaded (the search itself never calls PyThrust, so it is as fast as before):
+
+| Number | How | Replaces |
+|---|---|---|
+| Max thrust | every motor at full throttle at once, the battery at `battery.max_thrust_charge` (30 %) and sagging under the total current; each motor held to its own, its ESC's and the pack's current limit (the report says which limit binds) | `motor.max_thrust_forward` |
+| `c_tau` | least-squares torque/thrust over 8-100 % of max thrust | `propeller.drag_torque_coeff` |
+| Hover power | battery-side power fitted as `P = c0 + k T^p` (c0 = no-load losses; momentum theory is c0 = 0, p = 1.5); the thrust-split solver now minimizes this curve | `figure_of_merit`, `motor.efficiency` |
+| Response time | small-signal time constant `J / (Kt^2/R + dQ/domega)` at the hover thrust; J = prop + motor rotor inertia | `motor.time_constant` (report, URDF) |
+
+The report adds, for the upright hover split, each rotor's throttle, rpm and current against its limit, and the
+battery current and C-rate. `<prefix>_propulsion.json` keeps every PyThrust number.
+
+Why it matters: on the example below, max thrust is limited by the pack (20 A cells x 4 in parallel = 80 A) to
+16.2 N per rotor, not by the motors; a typed 15 or 25 N would have been wrong in either direction. Typed `c_tau`
+defaults (0.02 m for a 5-inch prop) are about twice what typical Ct/Cp give, which overstates yaw authority.
+
+## Battery (new `battery` section)
+
+`cell_file` (PyThrust's cell curves: open-circuit voltage and resistance against depth of discharge; `example` = its
+sample 4.2 Ah Li-ion cell) x `series` x `parallel`, or a fixed `voltage`. Flight time comes from discharging the pack
+at constant power until `power.usable_fraction`, the cutoff voltage or the current limit, tabulated against power
+(checked against direct integration within 1 %). `mass` / `cell_mass` go into the hub box, so a bigger pack is
+heavier in the search. Ageing: `resistance_factor`, `capacity_factor`.
+
+## Goals
+
+- `flight_time` (new): hover minutes on the battery / minutes of the ideal arm-free straight-up drone.
+- `payload` with `requirements.min_flight_time_min`: the payload must also leave that hover time (the payload's
+  weight and the moment it makes are both in the power split).
+- `efficiency`, `margin`, `agility`, `fault_tolerance`, `side_force`, `contact_force` use the PyThrust thrust limits
+  and `c_tau` automatically.
+
+## Parts finder (`parts.py`, new)
+
+The other way round: for a design opt.py found, every combination of the motors, props and batteries in a catalog
+file is screened with PyThrust (enough max thrust for the design at the new mass, estimated hover time), the best
+`--check` are re-scored exactly by opt.py (`--evaluate`, every rule), and with `--search K` the best K get a new
+layout, repeated for `--rounds` until the winner stays. Output: `<prefix>_parts/parts_ranking.csv` and one
+ready-to-run config per combination. On the example catalog (3 motors x 2 props x 4 batteries = 24): 6 pass the
+screen, 2 of the best 4 pass the exact check, and a new layout for the winner (520 Kv, APC 13x6.5E, 6S5P) hovers
+39.4 min vs 37.5 min for the original parts.
+
+## Other changes
+
+- `--evaluate` also writes `<prefix>_eval_results.json`. Results JSON: `battery_mass_kg`, `rotor_mass_kg` per rotor,
+  `upright_hover_operating_points`.
+- `legacy_v1/` removed (it is in the git history); `.gitattributes` marks plot HTML files as generated and
+  `pythrust/` as vendored, so GitHub counts the repo as Python.
+- New example `examples/pythrust_hex13.yaml` (APC 13x6.5E, 440 Kv, 6S4P Li-ion; flight_time goal; 37.5 min with
+  a 1.1 x thrust margin) and `examples/parts_catalog_example.yaml`.
+
+## Checks
+
+`python tests/run_checks.py --same <v3.3 opt.py>`: all pass (7 minutes). Engine checks on 9 cases, propulsion checks, report consistency on 10 cases (400 designs each), and identical numbers to 3.3 on 10 configs x 200 designs.
+
+- New case `tests/cases/J_pythrust_hex13.json`: every engine check (LP ray shooting, hover power against a general
+  convex solver, compiled power solver against SLSQP) runs with PyThrust's curved power law and limits.
+- New `tests/check_propulsion.py`: fitted power curve vs PyThrust at thrusts not used for the fit (max 1.3 %);
+  full-throttle currents within every limit and bus voltage = OCV - R I; torque/thrust within 5 % of `c_tau`
+  (30-90 % thrust; opt.py's drag torque is linear, the real one drifts about 4 %); time constant vs a simulated 1 %
+  voltage step (71.9 ms vs 71.8 ms); flight-time table vs direct integration (< 1 %); reference power vs a general
+  solver; flight-limited payload meets the hover time and fails with 2 % more.
+- `--same`: version 3.3 and 3.4 score every case and example identically when no propulsion data is given.
+
+## Limits
+
+- PyThrust is a steady-state, isolated-rotor model: no rotor-rotor or rotor-frame aerodynamic interference in the
+  power (the wake rules still penalize those layouts), no forward flight in opt.py.
+- Reverse thrust and the idle thrust of one-way motors stay typed.
+- The UIUC sample file and the `example` cell are test data: use your own prop file and cell curves for real
+  numbers.
+
 # opt.py 3.3: four new goals (10 Dec 2026)
 
 Version 3.3 adds four values for `goal.objective`. Each is an exact test on the faces of the reachable-wrench

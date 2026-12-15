@@ -1,0 +1,21 @@
+# Parts catalog for parts.py (version 3.4).  Paths are relative to this file.
+#   python ../opt.py --config pythrust_hex13.yaml                 # first: a layout
+#   python ../parts.py --config pythrust_hex13.yaml --catalog parts_catalog_example.yaml
+# The motors are typical numbers for their Kv class, not real products: put in the motors you can buy
+# (Kv, winding resistance and no-load current are on most motor data sheets, or in a QPROP motor file).
+
+motors:
+  - {name: "380 Kv", kv: 380, resistance: 0.12, no_load_current: 0.5, max_current: 30, mass: 0.120}
+  - {name: "440 Kv", kv: 440, resistance: 0.12, no_load_current: 0.5, max_current: 30, mass: 0.120}
+  - {name: "520 Kv", kv: 520, resistance: 0.09, no_load_current: 0.7, max_current: 35, mass: 0.135}
+
+props:
+  - {name: "APC 13x6.5E", file: data/PER3_13x65E.dat, mass: 0.030}
+  # UIUC static test of an APC 10x5E (UIUC files carry no diameter: give it)
+  - {name: "APC 10x5E (UIUC test)", file: data/apce_10x5_static_pg0819.txt, diameter: 0.254, mass: 0.020}
+
+batteries:
+  - {name: "Li-ion example cell", cell_file: example, series: 6, parallel: [3, 4, 5], cell_mass: 0.070}
+  - {name: "LiPo 6S 10000 mAh", voltage: 22.2, capacity_wh: 222, max_current: 250, mass: 1.30}
+
+esc: {resistance: 0.01, max_current: 40}

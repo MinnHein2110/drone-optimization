@@ -1,5 +1,5 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.3)
+#  drone_config.yaml  -  settings for opt.py (version 3.4)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)
@@ -34,6 +34,14 @@
 #    penalties.goal_aware_guidance     rule-breaking designs are pulled toward the chosen goal
 #    search.polish: cobyla             refinement that follows the rule edges
 #    output.mixer_table / output.urdf  flight-controller mixer table and simulator model
+#
+#  New in version 3.4 (all optional; without them every number is the same as in 3.3):
+#    propulsion   real motor + propeller data -> max thrust, drag torque, power curve and response time
+#                 worked out by PyThrust (also per rotor type: rotor_types.<name>.propulsion)
+#    battery      a battery model (voltage sag, cutoff, current limit) for max thrust and flight time;
+#                 its mass goes into the hub box
+#    goal.objective: flight_time, and payload that also keeps requirements.min_flight_time_min
+#    parts.py     the other way round: which motor, propeller and battery suit a layout
 # =============================================================================
 
 goal:
@@ -53,6 +61,9 @@ goal:
                             #                while hovering with all reserves (includes the twist from the tool's lever)
                             #   tilt_range = upright drones: largest tilt from upright at which the hover job still fits
                             #                (needs hover_check.attitude_cap_deg below 180)
+                            #   flight_time = longest hover on the battery (needs power.battery_wh or battery.cell_file);
+                            #                with the battery model it counts sag, cutoff and the current limit.
+                            #                With a min_flight_time_min, goal 'payload' also keeps that hover time
   payload_position: [0.0, 0.0, 0.0]   # m, where the payload hangs (also used for the payload line in the report)
   contact_point: [0.0, 0.0, 0.0]      # m, body point where a tool touches a surface (contact_force goal and report)
   contact_direction: [1.0, 0.0, 0.0]  # body direction the tool presses in; the surface pushes back the other way
@@ -173,18 +184,51 @@ requirements:               # extra must-haves, all off by default
     attitude_cap_deg:       # attitudes that must still work after the failure (empty = same as hover_check)
     torque_reserve_scale: 0.5   # share of the torque reserve that must remain after the failure
     weight_margin: 1.0
-  min_flight_time_min: 0.0  # minutes of hover (0 = off; needs power.battery_wh)
+  min_flight_time_min: 0.0  # minutes of hover (0 = off; needs power.battery_wh or battery.cell_file).
+                            # With goal 'payload' the payload must also leave this hover time
   max_tip_radius: 0.0       # m, farthest any propeller tip may be from the origin (0 = off)
   min_arm_frequency_hz: 0.0 # lowest allowed first bending frequency of any arm (0 = off). Keep arm modes
                             # well above the attitude-control bandwidth, e.g. 60-100 Hz for small drones
 
-power:                      # hover power and flight time.  Momentum theory: good for comparing designs,
-                            # optimistic in absolute terms until checked on a thrust stand
+power:                      # hover power and flight time.  Without propulsion data: momentum theory with
+                            # propeller.figure_of_merit and motor.efficiency (good for comparing designs,
+                            # optimistic in absolute terms).  With propulsion data: PyThrust's power curve
   air_density: 1.225        # kg/m^3
   reverse_power_factor: 1.5 # reverse thrust costs this many times the power of forward thrust
-  battery_wh: 0.0           # battery energy in Wh (0 = unknown: no flight time is reported)
-  usable_fraction: 0.8      # share of the battery that may be used
+  battery_wh: 0.0           # battery energy in Wh (0 = unknown: no flight time is reported); battery.cell_file sets it
+  usable_fraction: 0.8      # share of the battery that may be used (with battery.cell_file: the depth of discharge)
   avionics_w: 5.0           # W used by the electronics
+
+propulsion:                 # version 3.4: real parts instead of typed numbers (needs the pythrust folder, included)
+                            # With a prop_file, these REPLACE for that rotor type: motor.max_thrust_forward,
+                            # propeller.drag_torque_coeff, figure_of_merit, motor.efficiency and time_constant.
+                            # max_thrust_reverse and idle_thrust stay typed (PyThrust models forward thrust only).
+                            # A rotor type can have its own: rotor_types.<name>.propulsion
+  prop_file:                # APC performance file (PER3_*.dat, free from APC's web site) or a UIUC static test
+                            # file (*_static_*.txt); relative paths start at this config file.  Empty = off.
+                            # propeller.diameter must match the file
+  motor_file:               # a QPROP motor file, or the next three numbers (from the motor's data sheet)
+  motor_kv:                 # rpm per volt
+  motor_resistance:         # ohm, winding resistance
+  motor_no_load_current:    # A
+  motor_max_current:        # A, continuous limit (empty = none).  Max thrust is held to it
+  esc_resistance: 0.0       # ohm, ESC + wires in series with the motor
+  esc_max_current:          # A, ESC continuous limit (empty = none)
+  rotor_inertia:            # kg m^2 of propeller + motor bell (empty = estimated from the masses); response time
+
+battery:                    # version 3.4: the pack.  Used with propulsion data, or alone for a better flight time
+  cell_file:                # a PyThrust cell file (open-circuit voltage and resistance against depth of discharge)
+                            # or "example" (PyThrust's sample 4.2 Ah Li-ion cell).  Empty = a fixed voltage below
+  series: 4                 # cells in series
+  parallel: 1               # cells in parallel
+  voltage:                  # V, fixed pack voltage when there is no cell_file (flight time then uses power.battery_wh)
+  max_current:              # A, pack current limit for a fixed-voltage pack (a cell file has its own)
+  mass: 0.0                 # kg added to the hub box (0 = the battery is already counted in hub.mass)
+  cell_mass: 0.0            # kg per cell, added to the hub box x series x parallel
+  max_thrust_charge: 0.3    # max thrust is worked out with EVERY motor at full throttle and the pack at this state
+                            # of charge (it sags), so the drone can still do its job near the end of a flight
+  resistance_factor: 1.0    # ageing: > 1 = a worn pack with more internal resistance
+  capacity_factor: 1.0      # ageing: < 1 = a worn pack with less capacity
 
 wake:                       # C5 and the airflow penalty P_aero
   length: 0.25              # m, how far each rotor's air column reaches (reverse side is shorter)

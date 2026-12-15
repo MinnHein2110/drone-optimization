@@ -2,3 +2,15 @@ __pycache__/
 *.pyc
 *.nbi
 *.nbc
+# opt.py / parts.py outputs
+*_results.json
+*_results.txt
+*_eval_results.json
+*_mounts.csv
+*_mixer.csv
+*_best.urdf
+*_config_used.yaml
+*_config_used.json
+*_propulsion.json
+*_parts/
+*_spin_*.html

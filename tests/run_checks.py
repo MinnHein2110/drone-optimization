@@ -3,13 +3,18 @@ All checks of opt.py in one command.
 
     python tests/run_checks.py                         # engine checks + report consistency (about 6 minutes)
     python tests/run_checks.py --old old_opt.py        # also: same scores as an earlier version (v2 or v3.0)
+    python tests/run_checks.py --same v3_3_opt.py      # also: identical numbers to version 3.3 without propulsion data
 
-1. Engine checks (check_engine.py, one run per file in tests/cases/): the exact capability numbers are compared
+1. Engine checks (check_engine.py, one run per file in tests/cases/; J_pythrust_hex13 uses PyThrust curves) and the
+   propulsion checks (check_propulsion.py: PyThrust numbers against independent computations): the exact capability numbers are compared
    with brute-force LP solves (hover job, weakest-direction force, payload, side force, one motor out, minimum
    weight), the hover power with a general solver, and the version 3.1 fast routines with the routines they
    replace (face directions, power split, refined clearance).
 2. Report consistency (check_reports.py, on tests/cases/ and tests/cases_reports/): a design that fails its job is
    never reported with a payload, a side force or a safety factor that says otherwise.
+4. Same numbers as version 3.3 (only with --same): every case file and example, scored by version 3.3 and by this
+   file with the same settings (no propulsion or battery data), including the report-only numbers; every number
+   must agree to 1e-12 and every pass/fail decision must be identical.
 3. Reproduction (only with --old): the same designs are scored by the old file (with the case settings) and by
    this file (case settings + tests/legacy_v30.yaml).  Pass/fail decisions must be identical and every number must
    agree to 1e-9 (the compiled face routine differs from the old SVD in the last digits, about 1e-13).
@@ -74,6 +79,7 @@ def engine_checks():
     ok = True
     for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
         ok &= run("check_engine.py", dict(os.environ, DRONE_OPT_CONFIG=case))
+    ok &= run("check_propulsion.py", {k: v for k, v in os.environ.items() if k != "DRONE_OPT_CONFIG"})
     return ok
 
 
@@ -84,7 +90,7 @@ def report_checks():
     return ok
 
 
-def compare(old_rows, new_rows):
+def compare(old_rows, new_rows, tol=1e-9):
     worst, mismatched, decisions = 0.0, set(), 0
     for ro, rn in zip(old_rows, new_rows):
         for key, vo in ro.items():
@@ -103,7 +109,7 @@ def compare(old_rows, new_rows):
             both_inf = ~np.isfinite(a) & ~np.isfinite(b) & (a == b)
             d = np.where(both_inf, 0.0, np.abs(a - b) / np.maximum(1.0, np.abs(a)))
             d = float(np.max(d)) if d.size else 0.0
-            if not np.isfinite(d) or d > 1e-9:
+            if not np.isfinite(d) or d > tol:
                 mismatched.add(key)
             worst = max(worst, d if np.isfinite(d) else np.inf)
     return worst, mismatched, decisions
@@ -149,9 +155,46 @@ def reproduction(old, n):
     return all_ok
 
 
+def same_as(old, n):
+    import yaml
+    cases = {}
+    for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
+        with open(case) as fh:
+            c = json.load(fh)
+        if "propulsion" not in c and "battery" not in c:      # version 3.4 settings: nothing to compare with
+            cases[os.path.basename(case)] = c
+    for name, rel in V3_CASES.items():
+        with open(os.path.join(HERE, rel)) as fh:
+            cases[name] = yaml.safe_load(fh)
+    all_ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, cfg in cases.items():
+            path = os.path.join(tmp, "cfg.json")
+            with open(path, "w") as fh:
+                json.dump(cfg, fh)
+            outs = []
+            for tag, mod in (("old", old), ("new", NEW)):
+                env = dict(os.environ, DRONE_OPT_CONFIG=path, NUMBA_CACHE_DIR=os.path.join(tmp, "cache_" + tag))
+                out = os.path.join(tmp, tag + ".pkl")
+                for count in (1, n):
+                    subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(count), "detail"],
+                                   check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
+                with open(out, "rb") as fh:
+                    outs.append(pickle.load(fh))
+            worst, mismatched, decisions = compare(*outs, tol=1e-12)
+            feasible = sum(bool(r["is_feasible"]) for r in outs[0])
+            ok = not mismatched and decisions == 0
+            all_ok &= ok
+            print(f"  {'PASS' if ok else 'FAIL'}  {name}: {len(outs[0])} designs ({feasible} feasible), "
+                  f"{decisions} different pass/fail decisions, largest relative difference {worst:.1e}"
+                  + ("" if not mismatched else f" in {sorted(mismatched)}"))
+    return all_ok
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", help="earlier opt.py to reproduce (version 2 or 3.0)")
+    ap.add_argument("--same", help="version 3.3 opt.py whose numbers must be reproduced exactly")
     ap.add_argument("--designs", type=int, default=150, help="random + seeded designs per case, each (default 150)")
     ap.add_argument("--skip-engine", action="store_true")
     args = ap.parse_args()
@@ -164,5 +207,8 @@ if __name__ == "__main__":
     if args.old:
         print("\nReproduction of the earlier version (with tests/legacy_v30.yaml)")
         good &= reproduction(os.path.abspath(args.old), args.designs)
+    if args.same:
+        print("\nSame numbers as version 3.3 (no propulsion data)")
+        good &= same_as(os.path.abspath(args.same), args.designs)
     print("\nALL CHECKS PASSED" if good else "\nSOME CHECKS FAILED")
     sys.exit(0 if good else 1)
