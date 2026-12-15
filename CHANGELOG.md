@@ -1,3 +1,81 @@
+# opt.py 3.5: parts by the names printed on them (15 Dec 2026)
+
+Version 3.4 needed a propeller data file and a cell file. Version 3.5 takes what is written on the parts or in
+the shop listing, finds the data itself, and says how good it is. Configs without the new keys give the same
+numbers as 3.4.
+
+## Propeller by name: `propulsion.prop: "APC 13x6.5E"`
+
+`lookup.py` reads the maker, diameter x pitch (inches, or mm) and type letters, however they are written
+("apc 13 x 6.5 thin electric" is the same), and looks in every source:
+
+| Source | What it is | How it gets here |
+|---|---|---|
+| your own tables | thrust-stand or maker tables (CSV: rpm, thrust, torque, in any common units), or APC / UIUC files you have | a `prop_data/` folder next to the config, or `propulsion.prop_data_dir` |
+| UIUC Propeller Data Site | wind-tunnel static tests (measured), 248 propellers of APC, Aeronaut, Graupner, GWS, Master Airscrew and others | index read once (4 pages); each test file (under 1 kB) fetched when needed |
+| APC | APC's calculated performance for its 443 propellers | downloaded once (8 MB) |
+
+All of it goes into `~/.drone_opt/data` (or `$DRONE_OPT_DATA`) and works offline afterwards. Not usable: eCalc
+(paid, closed), IEEE DataPort motor datasets (subscription), and T-Motor / KDE / Tyto data as a database (PDF tables
+or a login); type or export those into a CSV in `prop_data/` instead.
+
+Which one is used (`prop_source: auto`): the same maker, size and type, your own test first, then a UIUC test, then
+APC's calculation. If there is none: the same size of another type, then the nearest size of the same type
+(diameter within 8 %, pitch within 25 %; its coefficients at the size you typed), then another maker's propeller of
+the same size, each with a warning. If nothing is close, the run stops and lists the nearest propellers in the data.
+`prop_strict: true` allows exact matches only; `prop_source` can also force `measured`, `calculated`, `apc`,
+`uiuc`, `user` or one data id.
+
+Every source that has the same propeller is compared at a speed they all cover, and the report says by how much
+they differ:
+
+    prop data: 'APC 13x6.5E' -> UIUC wind-tunnel test: APC 13x6.5E (volume 4, apce_13x65_static_0537od.txt)
+    [measured], exact match.  Compared at 4260 rpm: APC 13x6.5E: thrust coeff -8.4%, power coeff +1.7%, hover power
+    for the same thrust +16.0%.  Sources differ by up to 16%
+    warning: the sources disagree by up to 16%: flight time and max thrust are uncertain by about that much
+
+This matters: the example layout below passes its hover check with the UIUC test, and misses it (safety factor
+0.99998) when scored with APC's calculated data for the same propeller, which predicts 7 % less max thrust. The
+report also warns when full throttle runs above the fastest speed in the data. The diameter comes from the name.
+
+`python lookup.py "APC 13x6.5E"` prints every match and the comparison without running the optimizer;
+`--near 10` lists the nearest propellers of any maker.
+
+## Battery by its label: `battery.pack: "6S 5000mAh 50C 750g"`
+
+Cells (`6S`, `6S2P`), the pack's capacity, the C rating (or a max current in A), the weight (it goes into the hub
+box) and LiPo (default), LiHV or Li-ion. It becomes a PyThrust cell model with a generic discharge curve and an
+internal resistance estimated from the capacity (15 mOhm·Ah per LiPo cell, 60 for Li-ion; `battery.cell_resistance`
+to give a measured one). The report lists what was assumed.
+
+## Motors
+
+`motor_resistance` and `motor_no_load_current` may be left out: they are estimated from `motor_max_current`
+(15 % copper loss at max current, no-load current 2.5 % of it) and the report says so.
+
+## parts.py
+
+Catalog props can be names (`{prop: "APC 14x7E", mass: 0.036}`) and batteries labels
+(`{pack: ["6S4P 16800mAh Li-ion 80A 1680g", "6S5P 21000mAh Li-ion 100A 2100g"]}`); motors need only Kv and max current.
+On the example catalog (3 motors x 3 props x 3 packs) the best is 380 Kv + APC 14x7E + 6S5P: 50.9 min on the saved
+layout.
+
+## Data no longer shipped
+
+`examples/data/` (one APC file and one UIUC file) is gone: APC's terms allow downloading for your own
+non-commercial use but not passing the files on. Both are fetched on first use instead (`THIRD_PARTY_NOTICES.md`).
+The example now names its propeller and battery; it hovers 43.5 min (3.4: 37.5 min, with APC's data and the sample
+cell file).
+
+## Checks
+
+`tests/check_lookup.py` (18 checks, in `run_checks.py`): names in different spellings; APC by name = the APC file
+point for point and the same derived numbers; UIUC by name = the test file's rows, including file names that drop
+the decimal point; your own table in g and N m gives back its CT and CP; a table with only electrical power is
+refused; the fallback order; the reported differences = the sources' coefficients; label energy = PyThrust's
+integral; label weight into the hub; motor estimates. `run_checks.py --same34 <3.4 opt.py>`: a case that names its
+propeller gives exactly the numbers 3.4 gives with that data file (difference 0).
+
 # opt.py 3.4: real motor, propeller and battery data with PyThrust (15 Dec 2026)
 
 Until 3.3 every rotor was described by typed numbers: max thrust, drag torque per newton (`c_tau`), figure of merit

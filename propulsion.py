@@ -20,6 +20,10 @@ model + a measured or computed propeller table + a battery with voltage sag), on
 
 The search itself (numba code) never calls PyThrust, so it runs as fast as before.  PyThrust is Apache-2.0
 licensed and kept unchanged in ./pythrust (see THIRD_PARTY_NOTICES.md).
+
+Version 3.5: the propeller can be named instead of given as a file (propulsion.prop: "APC 13x6.5E"; lookup.py
+finds and compares APC, UIUC and your own data), the battery can be given by its label (battery.pack:
+"6S 5000mAh 50C 750g"), and a motor's missing winding resistance / no-load current is estimated.
 """
 import math
 import os
@@ -39,6 +43,7 @@ from pythrust.battery.state import BatteryState                      # noqa: E40
 from pythrust.io import read_apc, read_qprop_motor, read_uiuc_performance  # noqa: E402
 from pythrust.motor import MotorSpec                                 # noqa: E402
 from pythrust.propulsion import PropulsionSolver, SystemSpec         # noqa: E402
+import lookup                                                        # noqa: E402
 
 CURVE_POINTS = 14          # thrust levels sampled for c_tau and the power curve
 CURVE_LOW = 0.08           # lowest sampled thrust, as a share of the max thrust
@@ -66,6 +71,28 @@ def load_propeller(prop_file, diameter, base_dir="."):
     return read_apc(path)
 
 
+def prop_data_folders(p, base_dir="."):
+    """Folders with the user's own propeller tables: propulsion.prop_data_dir, else ./prop_data next to the config."""
+    if p.get("prop_data_dir"):
+        d = _path(p["prop_data_dir"], base_dir)
+        if not os.path.isdir(d):
+            raise FileNotFoundError(f"propulsion.prop_data_dir not found: {d}")
+        return [d]
+    d = os.path.join(base_dir, "prop_data")
+    return [d] if os.path.isdir(d) else []
+
+
+def find_propeller(p, diameter, base_dir="."):
+    """(TablePropeller, lookup info or None) from propulsion.prop (a name) or propulsion.prop_file."""
+    if p.get("prop"):
+        try:
+            return lookup.find_prop(p["prop"], p.get("prop_source") or "auto", prop_data_folders(p, base_dir),
+                                    bool(p.get("prop_strict")))
+        except lookup.LookupError_ as e:
+            raise ValueError(str(e)) from None
+    return load_propeller(p["prop_file"], diameter, base_dir), None
+
+
 def load_motor(p, base_dir="."):
     """MotorSpec from propulsion.motor_file (QPROP format) or motor_kv / motor_resistance / motor_no_load_current."""
     i_max = math.inf if p.get("motor_max_current") is None else float(p["motor_max_current"])
@@ -82,10 +109,17 @@ class Pack:
     """The battery: a PyThrust rate-map pack (cell curves x series x parallel) or a fixed voltage."""
 
     def __init__(self, bat, power_cfg, base_dir="."):
-        self.cell_model = bat.get("cell_file") is not None
+        self.cell_model = bat.get("cell_file") is not None or bool(bat.get("pack"))
         self.max_thrust_charge = float(bat.get("max_thrust_charge", 0.3))
         self.usable_fraction = float(power_cfg["usable_fraction"])
-        if self.cell_model:
+        self.notes, self.label_mass = [], None
+        if bat.get("pack"):          # version 3.5: the label, e.g. "6S 5000mAh 50C 750g"
+            parsed = lookup.parse_pack(bat["pack"])
+            kw, self.notes = lookup.pack_cell(parsed, bat.get("cell_resistance"))
+            self.label_mass = parsed["mass_kg"]
+            self.pack = RateMapBattery(resistance_factor=float(bat.get("resistance_factor", 1.0)),
+                                       capacity_factor=float(bat.get("capacity_factor", 1.0)), **kw)
+        elif self.cell_model:
             cf = str(bat["cell_file"])
             path = (os.path.join(str(dataset_dir()), "batteries", "example_liion_cell.json") if cf == "example"
                     else _path(cf, base_dir))
@@ -95,6 +129,7 @@ class Pack:
                 path, series=int(bat["series"]), parallel=int(bat["parallel"]),
                 resistance_factor=float(bat.get("resistance_factor", 1.0)),
                 capacity_factor=float(bat.get("capacity_factor", 1.0)))
+        if self.cell_model:
             self.network = BatteryNetwork.single(self.pack)
             p = self.pack
             self.series, self.parallel = p.series, p.parallel
@@ -104,12 +139,12 @@ class Pack:
             ocv = np.array([p.ocv(d) for d in dod])
             self.energy_wh = float(np.trapezoid(ocv, dod) if hasattr(np, "trapezoid") else np.trapz(ocv, dod)) \
                 * p.series * p.parallel * p.capacity_factor * p.capacity_ah
-            self.name = f"{p.name} {p.series}S{p.parallel}P"
+            self.name = p.name if bat.get("pack") else f"{p.name} {p.series}S{p.parallel}P"
             self.nominal_voltage = self.ocv(0.5)
         else:
             if bat.get("voltage") is None:
-                raise ValueError("propulsion needs a battery: set battery.cell_file (+ series, parallel) "
-                                 "or a fixed battery.voltage")
+                raise ValueError("propulsion needs a battery: set battery.pack (the label, e.g. '6S 5000mAh 50C'), "
+                                 "battery.cell_file (+ series, parallel) or a fixed battery.voltage")
             self.fixed_v = float(bat["voltage"])
             self.max_current = math.inf if bat.get("max_current") is None else float(bat["max_current"])
             self.energy_wh = float(power_cfg["battery_wh"])
@@ -276,18 +311,24 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
     """
     pack = Pack(battery_cfg, power_cfg, base_dir)
     units = []
+    extras = {}
     for name, t in types.items():
         p = t["propulsion"]
-        prop = load_propeller(p["prop_file"], t["D_prop"], base_dir)
+        prop, info = find_propeller(p, t["D_prop"], base_dir)
         if abs(prop.diameter_m - t["D_prop"]) > 0.03 * t["D_prop"]:
+            what = p.get("prop") or os.path.basename(str(p["prop_file"]))
             raise ValueError(f"rotor type '{name}': propeller.diameter is {t['D_prop']:.4f} m but "
-                             f"{os.path.basename(str(p['prop_file']))} is a {prop.diameter_m:.4f} m propeller")
+                             f"{what} is a {prop.diameter_m:.4f} m propeller")
+        p, motor_notes = lookup.estimate_motor(p, pack.nominal_voltage)
+        extras[name] = dict(prop_data=info, motor_notes=motor_notes,
+                            motor=dict(kv=p.get("motor_kv"), resistance=p.get("motor_resistance"),
+                                       no_load_current=p.get("motor_no_load_current")))
         units.append(Unit(name, counts[name], prop, load_motor(p, base_dir), p,
                           t["m_prop"], t["m_motor"], t["D_motor"], t["D_prop"]))
     out = dict(pack=dict(name=pack.name, energy_wh=pack.energy_wh, nominal_voltage=pack.nominal_voltage,
                          max_current=None if not math.isfinite(pack.max_current) else pack.max_current,
                          cell_model=pack.cell_model, series=pack.series, parallel=pack.parallel,
-                         max_thrust_charge=pack.max_thrust_charge),
+                         max_thrust_charge=pack.max_thrust_charge, notes=pack.notes, label_mass=pack.label_mass),
                types={})
 
     if units:
@@ -335,6 +376,14 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
                 if np.isfinite(dq_dw):
                     tau = float(u.inertia / (kt * kt / r_tot + max(dq_dw, 0.0)))
             fp = pts[u.name]
+            info = extras[u.name]["prop_data"]
+            if info is not None:              # version 3.5: is the propeller run inside its data?
+                levels = u.prop.rpm_levels
+                info["rpm_range"] = [float(levels[0]), float(levels[-1])]
+                if fp.rpm > 1.02 * levels[-1]:
+                    info["warnings"].append(
+                        f"full throttle ({fp.rpm:.0f} rpm) is above the fastest speed in the data "
+                        f"({levels[-1]:.0f} rpm): the coefficients there are held at that speed's values")
             out["types"][u.name] = dict(
                 T_fwd=float(T_fwd), c_tau=c_tau, k_pow=k, p_pow=float(p_exp), c0_pow=c0, fit_error=fit_err,
                 time_constant=tau, inertia=u.inertia, prop_diameter=u.prop.diameter_m,
@@ -343,7 +392,7 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
                 hover_ref=None if hov is None else dict(thrust=hov[0].thrust_n, throttle=hov[1], rpm=hov[0].rpm,
                                                         current=hov[0].motor_current_a, power=hov[0].battery_power_w),
                 curve=rows, i_limit=None if not math.isfinite(u.i_limit) else u.i_limit,
-                motor_kv=u.motor.kv_rpm_per_v)
+                motor_kv=u.motor.kv_rpm_per_v, **extras[u.name])
 
     # 4. flight-time table (cell model only; the fixed-voltage pack uses Wh x usable share / power)
     if pack.cell_model:

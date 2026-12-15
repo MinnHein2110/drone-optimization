@@ -1,5 +1,6 @@
 """
-Checks of the version 3.4 propulsion coupling (propulsion.py + opt.py), on examples/pythrust_hex13.yaml.
+Checks of the propulsion coupling (propulsion.py + opt.py, version 3.4; 3.5: propeller by name, battery by label),
+on examples/pythrust_hex13.yaml.
 
 Each number opt.py takes from PyThrust is compared with an independent computation:
   1. fitted power curve  = PyThrust operating points at thrusts that were NOT used for the fit (within 3 %)
@@ -42,7 +43,7 @@ spec = opt.ROTOR_TYPES["base"]
 d = spec["derived"]
 base_dir = os.path.dirname(CFG)
 p = spec["propulsion"]
-prop = pr.load_propeller(p["prop_file"], spec["D_prop"], base_dir)
+prop = pr.find_propeller(p, spec["D_prop"], base_dir)[0]
 motor = pr.load_motor(p, base_dir)
 unit = pr.Unit("base", opt.N, prop, motor, p, spec["m_prop"], spec["m_motor"], spec["D_motor"], spec["D_prop"])
 pack = pr.Pack(cfg["battery"], cfg["power"], base_dir)

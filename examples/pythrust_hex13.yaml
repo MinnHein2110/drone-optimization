@@ -1,14 +1,17 @@
 # =============================================================================
-#  Hexacopter with real parts (version 3.4): APC 13x6.5E props, 440 Kv motors,
+#  Hexacopter with real parts (version 3.5): APC 13x6.5E props, 440 Kv motors,
 #  a 6S4P Li-ion pack, upright only, longest hover time.
 #  Run:  python opt.py --config examples/pythrust_hex13.yaml
 # =============================================================================
-#  Shows: max thrust, drag torque, hover power and response time worked out by
-#  PyThrust from the propeller data file and the motor's constants (instead of
-#  typed numbers), a battery model with voltage sag and a cutoff voltage, the
-#  battery's mass added to the hub, and the flight_time goal.
+#  Shows: the parts given by the names printed on them.  "APC 13x6.5E" is looked
+#  up in the UIUC wind-tunnel tests and APC's own files (downloaded on first use
+#  into ~/.drone_opt/data; the report says which one is used and how far they
+#  disagree).  The battery is its label.  PyThrust then works out max thrust,
+#  drag torque, hover power and response time, with voltage sag and a cutoff
+#  voltage; the battery's weight goes into the hub; goal flight_time.
 #  The motor numbers are typical of a 440 Kv multirotor motor, not one product:
-#  put in your own motor's Kv, resistance and no-load current.
+#  put in your own motor's Kv, max current, resistance and no-load current (the
+#  last two are estimated if you leave them out).
 
 goal:
   objective: flight_time
@@ -18,7 +21,7 @@ rotors:
   spin_patterns: ["+-+-+-"]
 
 propeller:
-  diameter: 0.3302                    # 13 inch: must match the data file
+                                      # diameter: taken from the name in propulsion.prop (13 in)
   thickness: 0.014
   mass: 0.030
 
@@ -30,7 +33,7 @@ motor:
   idle_thrust: 0.8
 
 propulsion:
-  prop_file: data/PER3_13x65E.dat     # APC performance file (relative to this config file)
+  prop: "APC 13x6.5E"                 # maker + size + type, as printed on the propeller
   motor_kv: 440
   motor_resistance: 0.12
   motor_no_load_current: 0.5
@@ -39,10 +42,7 @@ propulsion:
   esc_max_current: 30
 
 battery:
-  cell_file: example                  # PyThrust's sample Li-ion cell (4.2 Ah, 20 A); use your own cell's curves
-  series: 6
-  parallel: 4
-  cell_mass: 0.070                    # kg per cell (21700 size); the pack's mass goes into the hub box
+  pack: "6S4P 16800mAh Li-ion 80A 1680g"   # the label: 24 x 21700 cells, 80 A max, 1.68 kg (goes into the hub box)
   max_thrust_charge: 0.3              # max thrust is checked with the pack at 30 % charge
 
 arm:

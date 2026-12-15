@@ -4,9 +4,11 @@ All checks of opt.py in one command.
     python tests/run_checks.py                         # engine checks + report consistency (about 6 minutes)
     python tests/run_checks.py --old old_opt.py        # also: same scores as an earlier version (v2 or v3.0)
     python tests/run_checks.py --same v3_3_opt.py      # also: identical numbers to version 3.3 without propulsion data
+    python tests/run_checks.py --same34 v3_4_opt.py    # also: propeller by name = version 3.4 with the same data file
 
 1. Engine checks (check_engine.py, one run per file in tests/cases/; J_pythrust_hex13 uses PyThrust curves) and the
-   propulsion checks (check_propulsion.py: PyThrust numbers against independent computations): the exact capability numbers are compared
+   propulsion checks (check_propulsion.py: PyThrust numbers against independent computations) and the lookup checks
+   (check_lookup.py: propeller names, data sources, battery labels, motor estimates): the exact capability numbers are compared
    with brute-force LP solves (hover job, weakest-direction force, payload, side force, one motor out, minimum
    weight), the hover power with a general solver, and the version 3.1 fast routines with the routines they
    replace (face directions, power split, refined clearance).
@@ -15,6 +17,8 @@ All checks of opt.py in one command.
 4. Same numbers as version 3.3 (only with --same): every case file and example, scored by version 3.3 and by this
    file with the same settings (no propulsion or battery data), including the report-only numbers; every number
    must agree to 1e-12 and every pass/fail decision must be identical.
+5. Same numbers as version 3.4 (only with --same34): every case that names its propeller (propulsion.prop) is also
+   scored by version 3.4 with prop_file set to the data file the lookup picks; every number must agree to 1e-12.
 3. Reproduction (only with --old): the same designs are scored by the old file (with the case settings) and by
    this file (case settings + tests/legacy_v30.yaml).  Pass/fail decisions must be identical and every number must
    agree to 1e-9 (the compiled face routine differs from the old SVD in the last digits, about 1e-13).
@@ -80,6 +84,7 @@ def engine_checks():
     for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
         ok &= run("check_engine.py", dict(os.environ, DRONE_OPT_CONFIG=case))
     ok &= run("check_propulsion.py", {k: v for k, v in os.environ.items() if k != "DRONE_OPT_CONFIG"})
+    ok &= run("check_lookup.py", {k: v for k, v in os.environ.items() if k != "DRONE_OPT_CONFIG"})
     return ok
 
 
@@ -191,10 +196,55 @@ def same_as(old, n):
     return all_ok
 
 
+def same_as_34(old, n):
+    """Cases that name their propeller, against version 3.4 given the data file the lookup picks."""
+    sys.path.insert(0, os.path.dirname(HERE))
+    import lookup
+    all_ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
+            with open(case) as fh:
+                new_cfg = json.load(fh)
+            pu = new_cfg.get("propulsion") or {}
+            if not pu.get("prop") or (new_cfg.get("battery") or {}).get("pack") or new_cfg.get("rotor_types"):
+                continue
+            _, info = lookup.find_prop(pu["prop"], pu.get("prop_source", "auto"))
+            ch = info["chosen"]
+            src = lookup.ApcSource() if ch["source"] == "apc" else lookup.UiucSource()
+            entry = next(e for e in src.entries() if e["id"] == ch["id"])
+            old_cfg = copy.deepcopy(new_cfg)
+            for k in ("prop", "prop_source", "prop_strict", "prop_data_dir"):
+                old_cfg["propulsion"].pop(k, None)
+            old_cfg["propulsion"]["prop_file"] = src.file(entry)
+            old_cfg.setdefault("propeller", {})["diameter"] = info["diameter_m"]
+            outs = []
+            for tag, mod, cfg in (("old", old, old_cfg), ("new", NEW, new_cfg)):
+                path = os.path.join(tmp, f"cfg_{tag}.json")
+                with open(path, "w") as fh:
+                    json.dump(cfg, fh)
+                env = dict(os.environ, DRONE_OPT_CONFIG=path, NUMBA_CACHE_DIR=os.path.join(tmp, "cache_" + tag))
+                env.pop("DRONE_OPT_PROPULSION", None)
+                out = os.path.join(tmp, tag + ".pkl")
+                for count in (1, n):
+                    subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(count), "detail"],
+                                   check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
+                with open(out, "rb") as fh:
+                    outs.append(pickle.load(fh))
+            worst, mismatched, decisions = compare(*outs, tol=1e-12)
+            feasible = sum(bool(r["is_feasible"]) for r in outs[0])
+            ok = not mismatched and decisions == 0
+            all_ok &= ok
+            print(f"  {'PASS' if ok else 'FAIL'}  {os.path.basename(case)} ('{pu['prop']}' = {ch['id']}): "
+                  f"{len(outs[0])} designs ({feasible} feasible), {decisions} different pass/fail decisions, "
+                  f"largest relative difference {worst:.1e}" + ("" if not mismatched else f" in {sorted(mismatched)}"))
+    return all_ok
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", help="earlier opt.py to reproduce (version 2 or 3.0)")
     ap.add_argument("--same", help="version 3.3 opt.py whose numbers must be reproduced exactly")
+    ap.add_argument("--same34", help="version 3.4 opt.py: propeller by name must equal its data file")
     ap.add_argument("--designs", type=int, default=150, help="random + seeded designs per case, each (default 150)")
     ap.add_argument("--skip-engine", action="store_true")
     args = ap.parse_args()
@@ -210,5 +260,8 @@ if __name__ == "__main__":
     if args.same:
         print("\nSame numbers as version 3.3 (no propulsion data)")
         good &= same_as(os.path.abspath(args.same), args.designs)
+    if args.same34:
+        print("\nSame numbers as version 3.4 (propeller by name = the data file)")
+        good &= same_as_34(os.path.abspath(args.same34), args.designs)
     print("\nALL CHECKS PASSED" if good else "\nSOME CHECKS FAILED")
     sys.exit(0 if good else 1)
