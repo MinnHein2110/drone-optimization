@@ -39,6 +39,7 @@ import json
 #   components, hub.position      off-centre boxes (payload, camera, second battery, keep-out zones)
 #   hover_check.attitude_cap_deg  upright-only drones (lifters) as well as omnidirectional ones
 #   goal.objective                what to maximize: balance, margin, payload, side_force, efficiency, compact
+#                                 (3.3 adds fault_tolerance, agility, contact_force, tilt_range)
 #   requirements                  survive one motor failure, minimum flight time, maximum size
 #   power                         hover power and flight time (momentum theory)
 #
@@ -51,11 +52,19 @@ import json
 # attitudes the job allows, arms checked against components from where they leave the hub, CW/CCW balance
 # within each rotor type, wider angle bounds for the search, refinement of several runs in parallel, plot
 # arms drawn to the motor, and --evaluate with --plot.  Default-config scores are unchanged.
+#
+# Version 3.3 (Dec 2026) adds four goals, each an exact face test like the hover check: fault_tolerance (worst
+# one-motor-out safety factor), agility (angular acceleration about every axis while hovering), contact_force
+# (force a tool can press at goal.contact_point along goal.contact_direction) and tilt_range (upright drones: how
+# far from upright the job still fits).  Every report also lists the last three.  Default-config scores are unchanged.
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
         "objective": "balance",           # balance | margin | payload | side_force | efficiency | compact
+                                          # | fault_tolerance | agility | contact_force | tilt_range
         "payload_position": [0.0, 0.0, 0.0],  # m, where the payload hangs (objective: payload, and the report)
+        "contact_point": [0.0, 0.0, 0.0],     # m, body point where a tool touches a surface (objective: contact_force)
+        "contact_direction": [1.0, 0.0, 0.0], # body direction the tool presses in (the surface pushes back the other way)
         "tie_break_balance": 0.02,        # small share of the balance score added to the other objectives
     },
     "rotors": {
@@ -201,7 +210,8 @@ DEFAULT_CONFIG = {
     },
 }
 
-OBJECTIVES = ("balance", "margin", "payload", "side_force", "efficiency", "compact")
+OBJECTIVES = ("balance", "margin", "payload", "side_force", "efficiency", "compact",
+              "fault_tolerance", "agility", "contact_force", "tilt_range")
 
 # Sections (and keys) that a rotor type may override.  None = every key of that section.
 _TYPE_KEYS = {
@@ -418,6 +428,15 @@ def _check_config(cfg, user=None):
     goal, req, pw = cfg["goal"], cfg["requirements"], cfg["power"]
     need(goal["objective"] in OBJECTIVES, f"goal.objective must be one of: {', '.join(OBJECTIVES)}")
     goal["payload_position"] = _vec3(goal["payload_position"], "goal.payload_position")
+    goal["contact_point"] = _vec3(goal["contact_point"], "goal.contact_point")
+    goal["contact_direction"] = _vec3(goal["contact_direction"], "goal.contact_direction")
+    need(sum(v * v for v in goal["contact_direction"]) > 1e-12, "goal.contact_direction must not be zero")
+    if goal["objective"] == "fault_tolerance":
+        need(int(r["count"]) >= 7, "goal.objective 'fault_tolerance' needs at least 7 rotors (6 must remain after a failure)")
+    if goal["objective"] == "tilt_range":
+        need(float(hc["attitude_cap_deg"]) < 180.0,
+             "goal.objective 'tilt_range' is for upright drones: set hover_check.attitude_cap_deg below 180 "
+             "(an omnidirectional drone already hovers at every angle)")
     need(float(goal["tie_break_balance"]) >= 0, "goal.tie_break_balance must be >= 0")
     mf = req["motor_failure"]
     need(isinstance(mf["enabled"], bool), "requirements.motor_failure.enabled must be true or false")
@@ -632,6 +651,9 @@ HOVER_SHORTFALL_SCALE = 30.0   # all_attitudes: penalty = 30 x (fraction of the 
 # Goal and extra requirements
 GOAL = CFG["goal"]["objective"]
 PAYLOAD_POS = np.array(CFG["goal"]["payload_position"], dtype=float)
+CONTACT_POS = np.array(CFG["goal"]["contact_point"], dtype=float)
+CONTACT_DIR = np.array(CFG["goal"]["contact_direction"], dtype=float)
+CONTACT_DIR = CONTACT_DIR / np.linalg.norm(CONTACT_DIR)
 TIE_BALANCE = float(CFG["goal"]["tie_break_balance"])
 _MF = CFG["requirements"]["motor_failure"]
 REQ_FAIL = bool(_MF["enabled"])
@@ -1884,6 +1906,75 @@ def max_side_force(normals, h_Z, c, h_tau, weight_req, cap, up, weight_light=Non
     return float(np.min((h_Z[rows] - held - h_tau[rows]) / unit[rows]))
 
 
+def _weight_piece(c, weight_req, weight_light=None):
+    """Reach the weight takes on each face; with weight_light, the worst weight between the two (see fit_job)."""
+    if weight_light is None or weight_light >= weight_req:
+        return weight_req * c
+    return np.where(c >= 0.0, weight_req, weight_light) * c
+
+
+def max_angular_accel(normals, h_Z, c, h_tau, h_rest, weight_req, J, weight_light=None):
+    """
+    Largest angular acceleration [rad/s^2] available about EVERY axis while hovering at every allowed attitude.
+    It takes the place of the torque reserve (the side-force reserve is kept).  At hover the torque for an angular
+    acceleration alpha is J alpha (no gyroscopic term), so the piece on face n is |alpha| * |J n_M| (J symmetric).
+    """
+    unit = np.linalg.norm(normals[:, 3:] @ J, axis=1)
+    rows = unit > 1e-12
+    if not np.any(rows):
+        return 0.0
+    free = h_Z - _weight_piece(c, weight_req, weight_light) - (h_rest - h_tau)
+    return float(np.min(free[rows] / unit[rows]))
+
+
+def max_contact_force(normals, h_Z, c, h_rest, weight_req, w_contact, weight_light=None):
+    """
+    Largest force [N] a tool can press along goal.contact_direction at goal.contact_point while the drone hovers at
+    every allowed attitude and keeps its torque and side-force reserves.  w_contact is the wrench the rotors must
+    add per newton of contact force: the force along the direction plus its moment about the centre of mass.
+    Faces that the contact does not push against only need the hover job itself (checked by the caller).
+    """
+    k = normals @ w_contact
+    rows = k > 1e-12
+    if not np.any(rows):
+        return 0.0
+    free = h_Z - _weight_piece(c, weight_req, weight_light) - h_rest
+    return float(np.min(free[rows] / k[rows]))
+
+
+def max_tilt(normals, h_Z, h_tau, weight_req, up, side, weight_light=None, steps=30):
+    """
+    Largest tilt from upright [rad] up to which the whole hover job (weight, torque reserve, side-force reserve)
+    still fits.  A wider cap only ever asks for more, so bisection finds the edge (30 steps: about 3e-9 rad).
+    0 if not even upright works.  Same pieces as cap_support / band_support, with the angles worked out once.
+    """
+    nF = normals[:, :3]
+    nrm = np.linalg.norm(nF, axis=1)
+    psi = np.arccos(np.clip((nF @ up) / np.where(nrm > 1e-300, nrm, 1.0), -1.0, 1.0))
+    off_level = np.abs(np.pi / 2.0 - psi)
+    tol = 1e-9 * max(1.0, float(np.max(np.abs(h_Z))))
+
+    def fits(cap):
+        c = nrm * np.cos(np.maximum(0.0, psi - cap))
+        need = _weight_piece(c, weight_req, weight_light) + h_tau
+        if side > 0.0:
+            need = need + side * (nrm if cap >= np.pi / 2.0 else nrm * np.cos(np.maximum(0.0, off_level - cap)))
+        return bool(np.all(need <= h_Z + tol))
+
+    if not fits(0.0):
+        return 0.0
+    if fits(np.pi):
+        return float(np.pi)
+    lo, hi = 0.0, float(np.pi)
+    for _ in range(steps):
+        mid = 0.5 * (lo + hi)
+        if fits(mid):
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
 def motor_out_analysis(G, normals, a, t_fwd, t_rev, total_mass, cap=None, tr_scale=None, margin=None):
     """
     Stops each motor in turn (thrust fixed at 0) and repeats the exact hover test on the remaining ones.
@@ -2315,7 +2406,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
 
     failure = None
     failure_shortfall = 0.0
-    if (REQ_FAIL or detail) and local_N >= 7:
+    if (REQ_FAIL or detail or GOAL == "fault_tolerance") and local_N >= 7:
         if faces is None:
             failure_shortfall = 1.0 if REQ_FAIL else 0.0
         else:
@@ -2389,6 +2480,19 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
             side_force_n = max_side_force(normals, h_Z, c_w, h_tau, weight_req, ATT_CAP, UP_AXIS, weight_light)
             if not cap_ok:
                 side_force_n = min(side_force_n, 0.0)
+    # version 3.3 goals: steering authority, contact force at a tool, tilt range (exact face tests, like the above)
+    agility = contact_n = tilt = None
+    agility_raw = contact_raw = None
+    if faces is not None:
+        if detail or GOAL == "agility":
+            agility_raw = max_angular_accel(normals, h_Z, c_w, h_tau, h_rest, weight_req, J_total, weight_light)
+            agility = agility_raw if cap_ok else min(agility_raw, 0.0)
+        if detail or GOAL == "contact_force":
+            w_contact = np.concatenate((CONTACT_DIR, np.cross(CONTACT_POS - com_vector, CONTACT_DIR)))
+            contact_raw = max_contact_force(normals, h_Z, c_w, h_rest, weight_req, w_contact, weight_light)
+            contact_n = contact_raw if cap_ok else min(contact_raw, 0.0)
+        if not FULL_SPHERE and (detail or (wants_goal and GOAL == "tilt_range")):
+            tilt = max_tilt(normals, h_Z, h_tau, weight_req, UP_AXIS, SIDE_RESERVE, weight_light)
     if wants_goal and GOAL != "balance":
         if GOAL == "margin":
             goal_value = hover_cap["min_force"] / weight
@@ -2401,6 +2505,14 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
                           if power is not None else 0.0)
         elif GOAL == "compact":
             goal_value = 1.0 - max_tip / tab.tip_ref
+        elif GOAL == "fault_tolerance":
+            goal_value = failure["worst_factor"] if failure is not None else 0.0
+        elif GOAL == "agility":
+            goal_value = (agility * L_INERTIA / GRAVITY) if agility is not None else 0.0
+        elif GOAL == "contact_force":
+            goal_value = (contact_n / weight) if contact_n is not None else 0.0
+        elif GOAL == "tilt_range":
+            goal_value = (tilt / (np.pi / 2.0)) if tilt is not None else 0.0
         goal_score = goal_value + TIE_BALANCE * composite_score
 
     net_score = goal_score - aero_total_weighted
@@ -2430,6 +2542,14 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
             proxy = 1.0 - max_tip / tab.tip_ref
         elif GOAL == "efficiency" and UPRIGHT_JOB:
             proxy = float(np.sum(tab.t_fwd * np.maximum(UP_AXIS @ u, 0.0)) / np.sum(tab.t_fwd))   # share of thrust that lifts
+        elif GOAL == "fault_tolerance" and failure is not None:
+            proxy = failure["worst_factor"]
+        elif GOAL == "agility" and agility_raw is not None:
+            proxy = agility_raw * L_INERTIA / GRAVITY
+        elif GOAL == "contact_force" and contact_raw is not None:
+            proxy = contact_raw / weight
+        elif GOAL == "tilt_range":
+            proxy = hover_cap["min_force"] / weight      # stronger hover first; the tilt range follows
         if proxy is not None:
             proxy = float(np.clip(proxy, -1.0, 3.0)) if np.isfinite(proxy) else -1.0
             guide_score = proxy + TIE_BALANCE * composite_score
@@ -2472,6 +2592,9 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
         "flight_shortfall": flight_shortfall,
         "payload_kg": payload_kg,
         "side_force_n": side_force_n,
+        "agility_rad_s2": agility,
+        "contact_force_n": contact_n,
+        "tilt_range_rad": tilt,
         "extra_penalty": extra_penalty,
         "band_penalty": band_penalty,
         "guide_score": guide_score,
@@ -2948,6 +3071,10 @@ GOAL_TEXT = {
     "side_force": "side_force (sideways force in every horizontal direction while hovering / weight)",
     "efficiency": "efficiency (ideal arm-free straight-up hover power / actual hover power)",
     "compact": "compact (1 - farthest prop tip / largest allowed)",
+    "fault_tolerance": "fault_tolerance (worst one-motor-out safety factor)",
+    "agility": "agility (angular acceleration about every axis while hovering x control.scaling_length / g)",
+    "contact_force": "contact_force (force a tool at goal.contact_point can press along goal.contact_direction / weight)",
+    "tilt_range": "tilt_range (largest tilt from upright at which the hover job still fits / 90 deg)",
 }
 
 
@@ -3030,6 +3157,17 @@ def validate_and_report(res_x, spin, f=None):
     if analysis["side_force_n"] is not None:
         output(f"Sideways force in every horizontal direction while hovering with the torque reserve: "
                f"{analysis['side_force_n']:.2f} N = {analysis['side_force_n'] / weight:.3f} x weight")
+    if analysis["agility_rad_s2"] is not None:
+        output(f"Angular acceleration available about every axis while hovering in {attitude_text()}"
+               + (f" (keeping {SIDE_RESERVE:g} N of side force)" if SIDE_RESERVE > 0 else "")
+               + f": {analysis['agility_rad_s2']:.1f} rad/s^2")
+    if analysis["contact_force_n"] is not None:
+        output(f"Contact force a tool at {np.round(CONTACT_POS, 4).tolist()} m can press along "
+               f"{np.round(CONTACT_DIR, 3).tolist()} while hovering with the reserves: "
+               f"{analysis['contact_force_n']:.2f} N = {analysis['contact_force_n'] / weight:.3f} x weight")
+    if analysis["tilt_range_rad"] is not None:
+        output(f"Tilt range: the hover job still fits up to {np.rad2deg(analysis['tilt_range_rad']):.1f} deg from upright "
+               f"(required {np.rad2deg(ATT_CAP):.0f} deg)")
     pw = analysis["power"]
     if pw is not None:
         ref = reference_power(tab, analysis["total_mass"])
@@ -3273,6 +3411,9 @@ def result_record(result, is_best, analysis):
         "max_tip_radius_m": float(analysis["max_tip_radius"]),
         "payload_capacity_kg": None if analysis["payload_kg"] is None else float(analysis["payload_kg"]),
         "side_force_N": None if analysis["side_force_n"] is None else float(analysis["side_force_n"]),
+        "angular_accel_rad_s2": None if analysis["agility_rad_s2"] is None else float(analysis["agility_rad_s2"]),
+        "contact_force_N": None if analysis["contact_force_n"] is None else float(analysis["contact_force_n"]),
+        "tilt_range_deg": None if analysis["tilt_range_rad"] is None else float(np.rad2deg(analysis["tilt_range_rad"])),
         "hover_power_W": None if pw is None else {k: pw[k] for k in ("upright", "mean", "best", "worst")},
         "hover_time_min": None if pw is None else pw["flight_time_min"],
         "upright_hover_thrusts_N": None if pw is None else np.asarray(pw["upright_thrusts"]).tolist(),
@@ -3346,7 +3487,7 @@ def write_urdf(path, x, spin, name="drone_opt"):
     f = lambda v: f"{float(v):.9g}"
     xyz = lambda v: " ".join(f(c) for c in v)
     L = ['<?xml version="1.0"?>',
-         f'<!-- Generated by opt.py v3.2 from a design with goal {GOAL}. Units: m, kg, s. Body axes as in the optimizer. -->',
+         f'<!-- Generated by opt.py v3.3 from a design with goal {GOAL}. Units: m, kg, s. Body axes as in the optimizer. -->',
          '<!-- Rotor joints: z axis = thrust axis. Thrust limits, drag-torque coefficient and spin are listed per rotor. -->',
          f'<robot name="{name}">',
          '  <material name="frame"><color rgba="0.35 0.35 0.35 1"/></material>',
