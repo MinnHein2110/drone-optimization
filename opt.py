@@ -31,7 +31,7 @@ import json
 #                                          -> re-scores saved designs with that config (no search)
 #
 # A config file only needs the settings you want to change; everything else
-# keeps the defaults below (which are the original values of this project).
+# keeps the defaults below.
 # Unknown or misspelled keys stop the run with a message, so typos are caught.
 #
 # Version 3 adds (all optional, the defaults reproduce version 2):
@@ -46,7 +46,7 @@ import json
 # Version 3.1 adds: tighter collision estimates (geometry.refine_clearance_steps), balance scores that
 # respect each rotor's thrust range (control.thrust_weighted_balance), a penalty for using the constraint
 # tolerance (penalties.tolerance_band), arm stiffness numbers, a mixer table, and a faster evaluation.
-# The settings in tests/legacy_v30.json switch the scoring changes off.
+# The settings in tests/legacy_v30.yaml switch the scoring changes off.
 #
 # Version 3.2 (Dec 2026) merges the fixes from the 7 Dec 2026 code review into 3.1: power numbers only at
 # attitudes the job allows, arms checked against components from where they leave the hub, CW/CCW balance
@@ -73,6 +73,13 @@ import json
 # missing winding resistance / no-load current is estimated from its max current.  No propeller data ships with
 # the code any more: it is downloaded on first use into ~/.drone_opt/data.  Configs without the new keys give the
 # same numbers as 3.4.
+#
+# Version 3.6 (Dec 2026) fixes what three reviews of 3.5 found: CW / CCW names were swapped in the exports, the default
+# job keeps 30% spare thrust, full throttle respects the pack's cutoff voltage, reverse thrust follows the propeller
+# data, the minimum flight time counts for every design, the side force is at a right angle to the weight, and the
+# final refinement follows a smoothed score (search.polish).  tests/legacy_v35.yaml brings back the old settings.
+
+VERSION = "3.6"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -147,7 +154,7 @@ DEFAULT_CONFIG = {
         "attitude_cap_deg": 180.0,        # 180 = hover at EVERY angle; 20 = only up to 20 deg away from upright
         "up_axis": [0.0, 0.0, 1.0],       # body axis that points up when the drone is upright
         "gravity": 9.81,                  # m/s^2
-        "weight_margin": 1.0,             # require (margin x weight) of force in the weakest allowed direction
+        "weight_margin": 1.3,             # require (margin x weight) of force in the weakest allowed direction (1.0 up to 3.5)
         "min_weight_factor": 1.0,         # 0.7 = must also do the job when 30% lighter (payload dropped); one-way motors only
         "torque_reserve": [1.0, 1.0, 1.0],  # N*m about x, y, z that must stay available for steering
         "torque_reserve_mode": "shared",  # shared = one axis at a time or a mix within one budget; all_axes = all three at once
@@ -185,6 +192,8 @@ DEFAULT_CONFIG = {
         "esc_resistance": 0.0,            # ohm, ESC + wiring in series with the motor
         "esc_max_current": None,          # A, continuous ESC limit (None = no limit)
         "rotor_inertia": None,            # kg m^2 of propeller + motor rotor (None = estimated from the masses)
+        "motor_rated_voltage": None,      # V, for the resistance estimate (None = the pack's voltage)
+        "reverse_thrust_ratio": 0.73,     # reversible rotors: max reverse thrust = this x the computed forward thrust
     },
     "battery": {                          # v3.4: the pack (used with propulsion data, or alone for flight time)
         "pack": None,                     # v3.5: the label, e.g. "6S 5000mAh 50C 750g" (cells, capacity, C rating, weight)
@@ -204,6 +213,8 @@ DEFAULT_CONFIG = {
     "wake": {                             # C5 and the airflow penalty P_aero
         "length": 0.25,                   # m, forward wake length L (reverse length = L*sqrt(T_rev/T_fwd))
         "contraction": None,              # far-wake radius / prop radius; None = 0.707 (open rotor), 1.0 = ducted fan
+        "reference_diameter": "auto",     # prop diameter [m] the lengths here belong to; "auto" = a default length belongs
+                                          # to the default 5-inch prop, a typed one to the main prop; "main" = the main prop
         "strength_scaling": True,         # wake hits count in proportion to the wake's air speed (1 for identical rotors)
         "max_single_hit": 0.10,           # h_max, largest allowed single wake hit
         "near_field_length": 0.06,        # m, no part may sit in a wake this close to a prop
@@ -242,7 +253,9 @@ DEFAULT_CONFIG = {
         "seed_fraction": 0.6,             # share of the starting population filled with feasible seeds
         "seeds_per_run": 24,
         "seed_attempts": 200,
-        "polish": "cobyla",               # local refinement after DE: "cobyla" (follows the constraint edges), "powell" (original) or false
+        "polish": "both",                 # local refinement after DE: "smooth" (follows the slope of a smoothed score),
+                                          # "cobyla" (follows the constraint edges), "both" (best of the two), "powell" or false
+        "smooth_maxiter": 40,             # steps per stage of the smooth refinement (4 stages)
         "cobyla_maxiter": 6000,
         "powell_maxiter": 1500,
         "powell_ftol": 1.0e-5,
@@ -256,6 +269,7 @@ DEFAULT_CONFIG = {
     },
 }
 
+POLISH_MODES = ("both", "smooth", "cobyla", "powell")
 OBJECTIVES = ("balance", "margin", "payload", "side_force", "efficiency", "compact",
               "fault_tolerance", "agility", "contact_force", "tilt_range", "flight_time")
 
@@ -289,6 +303,19 @@ def _deep_merge(base, override, path=""):
         else:
             out[key] = value
     return out
+
+
+def turn_name(spin):
+    """
+    Which way a propeller turns when it pushes FORWARD, seen from the side its thrust points to, looking back at the
+    motor (from above, for a rotor that lifts): the usual convention, and PX4's (positive moment coefficient = CCW).
+    spin = +1 adds the torque -c_tau T u to the body.  The air pushes back against the turning propeller, so the body
+    is twisted the other way: this propeller turns counter-clockwise.  (Up to 3.5 the two names were swapped.)
+    """
+    return "CCW" if spin > 0 else "CW"
+
+
+TURN_NOTE = "seen from the side the thrust points to, looking back at the motor, when pushing forward"
 
 
 def parse_spin_pattern(p, n=None):
@@ -400,8 +427,71 @@ def _normalize_components(cfg):
     cfg["components"] = out
 
 
+def _number(value, name, lo=None, hi=None, optional=False):
+    """A finite number inside [lo, hi]; stops the run with a message otherwise."""
+    if value is None and optional:
+        return
+    _need(isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool)
+          and np.isfinite(float(value)), f"{name} must be a number, not {value!r}")
+    if lo is not None:
+        _need(float(value) >= lo, f"{name} is {value!r}, but must be at least {lo:g}")
+    if hi is not None:
+        _need(float(value) <= hi, f"{name} is {value!r}, but must be at most {hi:g}")
+
+
+def _check_values(cfg):
+    """
+    Version 3.6: every plain setting keeps the kind it has in DEFAULT_CONFIG (a number stays a finite number, a switch
+    stays true/false), and numbers that make no sense outside a range are held to it.
+    """
+    def walk(default, given, path):
+        for k, v in default.items():
+            name, val = path + k, given[k]
+            if path == "" and k in _FREE_FORM:
+                continue
+            if isinstance(v, dict):
+                walk(v, val, name + ".")
+            elif isinstance(v, bool):
+                _need(isinstance(val, bool), f"{name} must be true or false, not {val!r}")
+            elif isinstance(v, (int, float)) and not (name == "hover_check.torque_reserve"):
+                _number(val, name)
+            elif isinstance(v, list):
+                for e in (val if isinstance(val, (list, tuple)) else [val]):
+                    _number(e, name)
+    walk(DEFAULT_CONFIG, cfg, "")
+    for k in cfg["penalties"]:
+        if k != "goal_aware_guidance":
+            _number(cfg["penalties"][k], f"penalties.{k}", 0.0)
+    _number(cfg["penalties"]["baseline"], "penalties.baseline (broken rules must cost more than any score)", 10.0)
+    _number(cfg["penalties"]["constraint_tolerance"], "penalties.constraint_tolerance (1 mm = 0.001)", 1e-9, 0.01)
+    for k in ("length", "near_field_length", "hub_near_field_length", "near_field_tolerance", "max_single_hit",
+              "stream_deadzone", "weight_hardware", "weight_stream", "arm_hit_factor"):
+        _number(cfg["wake"][k], f"wake.{k}", 0.0)
+    s = cfg["search"]
+    _need(isinstance(s["mutation"], (list, tuple)) and len(s["mutation"]) == 2
+          and 0.0 <= float(s["mutation"][0]) <= float(s["mutation"][1]) < 2.0,
+          "search.mutation must be [low, high] with 0 <= low <= high < 2")
+    _number(s["recombination"], "search.recombination", 0.0, 1.0)
+    for k in ("seeds_per_run", "seed_attempts", "cobyla_maxiter", "powell_maxiter", "smooth_maxiter"):
+        _number(s[k], f"search.{k}", 1)
+    _number(s["powell_ftol"], "search.powell_ftol", 0.0)
+    for k in ("weight_force_term", "weight_torque_term"):
+        _number(cfg["control"][k], f"control.{k}", 0.0)
+    # sizes are metres: a drone arm of 25 m is 25 cm typed in the wrong unit
+    for sec, k in (("geometry", "radius_max"), ("propeller", "diameter"), ("motor", "diameter"), ("motor", "height"),
+                   ("propeller", "thickness"), ("arm", "diameter")):
+        _number(cfg[sec][k], f"{sec}.{k} (metres)", 0.0, 5.0)
+    _need(0.0 <= float(cfg["arm"]["hub_radius"]) < float(cfg["geometry"]["radius_max"]),
+          "arm.hub_radius must be shorter than geometry.radius_max, or arms are never checked against each other")
+    ref = cfg["wake"]["reference_diameter"]
+    if ref not in ("auto", "main"):
+        _number(ref, "wake.reference_diameter (metres, or auto / main)", 1e-3, 5.0)
+    _number(cfg["propulsion"]["reverse_thrust_ratio"], "propulsion.reverse_thrust_ratio", 0.0, 1.0)
+
+
 def _check_config(cfg, user=None):
     need = _need
+    _check_values(cfg)
     _normalize_types_and_layout(cfg, user)
     _normalize_components(cfg)
     r, p, m, a, h, g = cfg["rotors"], cfg["propeller"], cfg["motor"], cfg["arm"], cfg["hub"], cfg["geometry"]
@@ -468,8 +558,8 @@ def _check_config(cfg, user=None):
     need(int(s["popsize"]) >= 2 and int(s["maxiter"]) >= 1 and int(s["runs"]) >= 1, "search sizes must be positive")
     need(s["seed"] is None or int(s["seed"]) == s["seed"], "search.seed must be a whole number or empty")
     if s["polish"] is True:
-        s["polish"] = "cobyla"
-    need(s["polish"] in (False, None, "cobyla", "powell"), "search.polish must be cobyla, powell or false")
+        s["polish"] = "both"
+    need(s["polish"] in (False, None) + POLISH_MODES, "search.polish must be both, smooth, cobyla, powell or false")
     need(int(s["cobyla_maxiter"]) >= 1, "search.cobyla_maxiter must be >= 1")
 
     goal, req, pw = cfg["goal"], cfg["requirements"], cfg["power"]
@@ -551,11 +641,27 @@ def _has_prop(p):
 
 
 def _type_propulsion(cfg, name):
-    """The propulsion settings of one rotor type: top-level values with the type's own on top."""
+    """
+    The propulsion settings of one rotor type: top-level values with the type's own on top.  A type that types its own
+    prop diameter or max thrust and has no propulsion section is a different rotor: it keeps its typed numbers instead
+    of silently turning into the main rotor's propeller and motor (version 3.6).
+    """
     p = dict(cfg["propulsion"])
     if name != BASE_TYPE:
         p.update(cfg["rotor_types"].get(name, {}).get("propulsion", {}))
+        if _keeps_typed_rotor(cfg, name):
+            p.update(prop=None, prop_file=None)
     return p
+
+
+def _keeps_typed_rotor(cfg, name):
+    ov = cfg["rotor_types"].get(name, {})
+    own = ("diameter" in ov.get("propeller", {}) or "thrust_coeff" in ov.get("propeller", {})
+           or "max_thrust_forward" in ov.get("motor", {}))
+    return bool(own and not ov.get("propulsion") and _has_prop(cfg["propulsion"]))
+
+
+DEFAULT_D = float(DEFAULT_CONFIG["propeller"]["diameter"])
 
 
 def resolve_rotor_types(cfg, base_dir=None):
@@ -579,6 +685,9 @@ def resolve_rotor_types(cfg, base_dir=None):
             sec[s_name].update(ov.get(s_name, {}))
         P, M, A, W, Gm = sec["propeller"], sec["motor"], sec["arm"], sec["wake"], sec["geometry"]
         notes = []
+        if name != BASE_TYPE and _keeps_typed_rotor(cfg, name):
+            notes.append("typed prop size / max thrust kept: the top-level propulsion data is for the main rotor "
+                         "(give this type its own propulsion section to use real data here too)")
         D = float(P["diameter"])
         typed_prop = _type_propulsion(cfg, name)["prop"]
         if typed_prop:
@@ -592,11 +701,20 @@ def resolve_rotor_types(cfg, base_dir=None):
         fm = float(P["figure_of_merit"])
         t_fwd = float(M["max_thrust_forward"])
         wake_len = {k: float(W[k]) for k in ("length", "near_field_length", "hub_near_field_length")}
-        if scale_on and ratio != 1.0:
+        if scale_on:
             for k in wake_len:
-                if k not in ov.get("wake", {}):
-                    wake_len[k] *= ratio
-                    notes.append(f"wake.{k} scaled x{ratio:.2f} with the prop diameter")
+                if k in ov.get("wake", {}):
+                    continue                        # typed for this rotor type
+                # version 3.6: a default length belongs to the default prop, so a bigger MAIN prop scales it too
+                ref_D = cfg["wake"]["reference_diameter"]
+                if ref_D == "auto":
+                    ref_D = DEFAULT_D if wake_len[k] == float(DEFAULT_CONFIG["wake"][k]) else base_D
+                elif ref_D == "main":
+                    ref_D = base_D
+                if abs(D / float(ref_D) - 1.0) > 1e-9:
+                    wake_len[k] *= D / float(ref_D)
+                    notes.append(f"wake.{k} scaled x{D / float(ref_D):.2f} with the prop diameter, to {wake_len[k]:.3f} m")
+        if scale_on and ratio != 1.0:
             if "drag_torque_coeff" not in ov.get("propeller", {}):
                 c_tau *= ratio
                 notes.append(f"drag_torque_coeff scaled x{ratio:.2f} with the prop diameter")
@@ -637,6 +755,9 @@ def resolve_rotor_types(cfg, base_dir=None):
         _need(spec["contraction"] is None or 0 < spec["contraction"] <= 1.5, f"{where}: wake.contraction out of range")
         _need(0 < spec["r_min"] < spec["r_max"], f"{where}: radius_min must be > 0 and < radius_max")
         _need(spec["idle"] < spec["T_fwd"], f"{where}: idle_thrust must be below max_thrust_forward")
+        if spec["T_rev"] > spec["T_fwd"] * (1.0 + 1e-9) and not _has_prop(spec["propulsion"]):
+            notes.append(f"WARNING: reverse thrust ({spec['T_rev']:g} N) is above forward thrust ({spec['T_fwd']:.2f} N); "
+                         "propellers push less in reverse, so check max_thrust_reverse")
         _need(0 < spec["arm_wall"] <= spec["D_arm"] / 2.0 and spec["arm_E"] > 0,
               f"{where}: arm.wall_thickness must be above 0 and at most half the arm diameter; youngs_modulus > 0")
         out[name] = spec
@@ -678,7 +799,15 @@ def _apply_propulsion(cfg, types, base_dir=None):
     box_mass = float(cfg["hub"]["mass"]) + battery_mass(cfg) + sum(float(c["mass"]) for c in cfg["components"])
     hover_w = (box_mass + sum(counts[nm] * (types[nm]["m_prop"] + types[nm]["m_motor"]) for nm in counts)) \
         * float(cfg["hover_check"]["gravity"])
-    inputs = dict(types={nm: dict(propulsion=t["propulsion"], D_prop=t["D_prop"], m_prop=t["m_prop"],
+    # rotors without propulsion data load the same battery: their full-throttle power from momentum theory (version 3.6)
+    typed_w = 0.0
+    for nm in counts:
+        if nm not in active:
+            t = types[nm]
+            area = np.pi * (t["D_prop"] / 2.0) ** 2
+            typed_w += counts[nm] * t["T_fwd"] ** 1.5 / (t["fm"] * t["eta"] * np.sqrt(2.0 * float(cfg["power"]["air_density"]) * area))
+    typed_w = float(typed_w) if active else 0.0
+    inputs = dict(typed_w=typed_w, types={nm: dict(propulsion=t["propulsion"], D_prop=t["D_prop"], m_prop=t["m_prop"],
                                   m_motor=t["m_motor"], D_motor=t["D_motor"]) for nm, t in active.items()},
                   counts=counts, battery=cfg["battery"], power=cfg["power"], hover_w=hover_w, base_dir=base_dir)
     files = []
@@ -707,11 +836,20 @@ def _apply_propulsion(cfg, types, base_dir=None):
         except ImportError as e:
             raise ImportError("propulsion data needs propulsion.py and the pythrust folder next to opt.py") from e
         data = _prop.derive(inputs["types"], counts, cfg["battery"], cfg["power"],
-                            float(cfg["power"]["air_density"]), hover_w, base_dir)
+                            float(cfg["power"]["air_density"]), hover_w, base_dir, typed_power_w=typed_w)
         os.environ["DRONE_OPT_PROPULSION"] = json.dumps(dict(key=key, data=data))
     for nm, d in data["types"].items():
         t = types[nm]
         t["T_fwd"], t["c_tau"] = d["T_fwd"], d["c_tau"]
+        if t["T_rev"] > 0.0:
+            # version 3.6: reverse thrust follows the parts.  PyThrust models forward thrust only, so it is a share of it
+            share = float(t["propulsion"]["reverse_thrust_ratio"])
+            _need(share > 0.0, f"rotor type '{nm}': reverse_thrust_ratio must be above 0 for a reversible motor "
+                               "(for one-way motors set motor.max_thrust_reverse: 0)")
+            t["notes"].append(f"max reverse thrust {share * d['T_fwd']:.2f} N = {share:g} x forward "
+                              f"(propulsion.reverse_thrust_ratio; the typed {t['T_rev']:g} N is not used): an estimate, "
+                              "measure it if the drone must fly on it")
+            t["T_rev"] = share * d["T_fwd"]
         t["k_pow"], t["p_pow"], t["c0_pow"] = d["k_pow"], d["p_pow"], d["c0_pow"]
         if d["time_constant"] is not None:
             t["tau"] = d["time_constant"]
@@ -872,6 +1010,9 @@ FLIGHT_TABLE = None                       # version 3.4: flight time against pow
 if PROPULSION is not None and PROPULSION["pack"].get("flight_table"):
     FLIGHT_TABLE = PROPULSION["pack"]["flight_table"]
     BATTERY_WH = float(PROPULSION["pack"]["energy_wh"])
+FIXED_PACK_W = float("inf")               # most power a fixed-voltage pack may deliver
+if FLIGHT_TABLE is None and CFG["battery"]["voltage"] is not None and CFG["battery"]["max_current"] is not None:
+    FIXED_PACK_W = float(CFG["battery"]["voltage"]) * float(CFG["battery"]["max_current"])
 USABLE_FRACTION = float(CFG["power"]["usable_fraction"])
 AVIONICS_W = float(CFG["power"]["avionics_w"])
 
@@ -1359,8 +1500,29 @@ def hw_clearance(p1, u1, R1, H1, p2, u2, R2, H2, need, current_min, steps):
 
 
 @njit(cache=True)
-def hw_box_clearance(p_cyl, u_cyl, R_cyl, H_cyl, half_extents, need, current_min):
-    """Clearance between a hardware part and a box centred at the origin, with the same skip rule."""
+def refine_box_clearance(base, p_cyl, u_cyl, R_cyl, H_cyl, half_extents, steps):
+    """refine_cylinder_clearance for a cylinder and a box centred at the origin (version 3.6)."""
+    best = base
+    y = np.zeros(3)
+    x = p_cyl.copy()
+    for _ in range(steps):
+        for a in range(3):
+            y[a] = min(max(x[a], -half_extents[a]), half_extents[a])
+        x = closest_point_on_cylinder(y, p_cyl, u_cyl, R_cyl, H_cyl)
+        d = x - y
+        nd = np.sqrt(dot3(d, d))
+        if nd < 1e-9:
+            break
+        v = d / nd
+        g = abs(dot3(p_cyl, v)) - (proj_radius(u_cyl, R_cyl, H_cyl, v) + box_proj_radius(half_extents, v))
+        if g > best:
+            best = g
+    return best
+
+
+@njit(cache=True)
+def hw_box_clearance(p_cyl, u_cyl, R_cyl, H_cyl, half_extents, need, current_min, steps):
+    """Clearance between a hardware part and a box centred at the origin, with the same skip and refinement rules."""
     d2 = 0.0
     for a in range(3):
         e = abs(p_cyl[a]) - half_extents[a]
@@ -1370,7 +1532,10 @@ def hw_box_clearance(p_cyl, u_cyl, R_cyl, H_cyl, half_extents, need, current_min
     s = rsum + max(need, current_min)
     if d2 > s * s:
         return np.sqrt(d2) - rsum
-    return cylinder_aabb_clearance_SAT(p_cyl, u_cyl, R_cyl, H_cyl, half_extents)
+    raw = cylinder_aabb_clearance_SAT(p_cyl, u_cyl, R_cyl, H_cyl, half_extents)
+    if steps > 0 and raw < need:
+        raw = refine_box_clearance(raw, p_cyl, u_cyl, R_cyl, H_cyl, half_extents, steps)
+    return raw
 
 
 @njit(fastmath=True, cache=True)
@@ -1641,11 +1806,11 @@ def _evaluate_geometry_and_inertia_numba(
 
             if box_solid[b]:
                 # Box Hardware Clearance (hub and solid components)
-                raw_pb = hw_box_clearance(p_prop_T[i] - cb, u_T[i], Rp[i], Hp[i], he, d_clearance, min_clearance)
+                raw_pb = hw_box_clearance(p_prop_T[i] - cb, u_T[i], Rp[i], Hp[i], he, d_clearance, min_clearance, refine_steps)
                 if raw_pb < min_clearance: min_clearance = raw_pb
                 if raw_pb < d_clearance: overlap_penalty += (d_clearance - raw_pb)
 
-                raw_mb = hw_box_clearance(p_motor_T[i] - cb, u_T[i], Rm[i], Hm[i], he, d_clearance, min_clearance)
+                raw_mb = hw_box_clearance(p_motor_T[i] - cb, u_T[i], Rm[i], Hm[i], he, d_clearance, min_clearance, refine_steps)
                 if raw_mb < min_clearance: min_clearance = raw_mb
                 if raw_mb < d_clearance: overlap_penalty += (d_clearance - raw_mb)
 
@@ -1657,7 +1822,7 @@ def _evaluate_geometry_and_inertia_numba(
                     # an arm may not pass through another component (checked from where it leaves the hub)
                     L_i = H_arm[i] - t_hub_exit
                     p_ai = u_arm_T[i] * (t_hub_exit + L_i / 2.0)
-                    raw_ab = hw_box_clearance(p_ai - cb, u_arm_T[i], Ra[i], L_i, he, d_clearance, min_clearance)
+                    raw_ab = hw_box_clearance(p_ai - cb, u_arm_T[i], Ra[i], L_i, he, d_clearance, min_clearance, refine_steps)
                     if raw_ab < min_clearance: min_clearance = raw_ab
                     if raw_ab < d_clearance: overlap_penalty += (d_clearance - raw_ab)
 
@@ -1955,37 +2120,158 @@ def cap_support(V, up, cap):
     return nrm * np.cos(np.maximum(0.0, psi - cap))
 
 
-def band_support(V, up, cap):
-    """max of V.d over unit d that can be horizontal while the body is tilted up to `cap` from upright."""
+def polar_range(V, up, cap):
+    """
+    |V| and the range [lo, hi] of angles that a unit vector d within `cap` of `up` can make with each row of V.
+    """
     nrm = np.linalg.norm(V, axis=1)
-    if cap >= np.pi / 2.0 - 1e-12:
-        return nrm
+    if cap >= np.pi - 1e-12:
+        return nrm, np.zeros_like(nrm), np.full_like(nrm, np.pi)
     psi = np.arccos(np.clip((V @ up) / np.where(nrm > 1e-300, nrm, 1.0), -1.0, 1.0))
-    return nrm * np.cos(np.maximum(0.0, np.abs(np.pi / 2.0 - psi) - cap))
+    return nrm, np.maximum(0.0, psi - cap), np.minimum(np.pi, psi + cap)
 
 
-def job_pieces(normals, tr, tr_mode, cap, up, side):
+# Weight and side force together (version 3.6).  The side force is horizontal, so it is always at a right angle to
+# the thrust that carries the weight.  On a face whose force part is n_F, at an angle psi to the weight-carrying
+# direction d, the best horizontal direction gives sin(psi), so the reach of both together is
+#     |n_F| * max over the allowed psi of  W cos(psi) + S sin(psi)
+# (up to 3.5 the two were added as if they could point the same way, which asked for more than the job needs).
+def force_need(nrm, lo, hi, W, S):
+    """Reach of 'hold the weight W and push sideways with S, every horizontal direction' on each face (exact)."""
+    psi = np.clip(np.arctan2(S, W), lo, hi)
+    return nrm * (W * np.cos(psi) + S * np.sin(psi))
+
+
+def _weight_limits(nrm, lo, hi, S, b):
     """
-    Reach of each piece of the job on every face direction:
-      nF      |n_F|
-      c       weight piece per newton of weight (thrust must point within `cap` of `up`)
-      h_tau   torque reserve (shared budget = octahedron, or all three axes at once = box)
-      h_rest  everything except the weight: torque reserve + side-force reserve
+    For each face with budget b [N, already divided by |n_F|]: the largest and the smallest weight W with
+    W cos(psi) + S sin(psi) <= b for all psi in [lo, hi], and whether W = anything can satisfy psi = 90 deg.
     """
-    nF_vec = normals[:, :3]
-    nF = np.linalg.norm(nF_vec, axis=1)
-    if tr_mode == "all_axes":
-        h_tau = (np.abs(normals[:, 3:]) * tr).sum(axis=1)
+    crit = np.arcsin(np.clip(S / np.where(b > 1e-300, b, 1e-300), -1.0, 1.0))   # least room for weight
+    top, bottom = np.full_like(nrm, np.inf), np.zeros_like(nrm)
+    for psi in (lo, hi, np.clip(crit, lo, hi)):
+        cs = np.cos(psi)
+        w = (b - S * np.sin(psi)) / np.where(np.abs(cs) > 1e-7, cs, 1.0)
+        top = np.where(cs > 1e-7, np.minimum(top, w), top)
+        bottom = np.where(cs < -1e-7, np.maximum(bottom, w), bottom)
+    level = (lo <= np.pi / 2.0 + 1e-7) & (hi >= np.pi / 2.0 - 1e-7)
+    return top, bottom, ~level | (b >= S - 1e-9)
+
+
+def _side_limit(lo, hi, W, b):
+    """For each face with budget b: the largest S with W cos(psi) + S sin(psi) <= b for all psi in [lo, hi]."""
+    crit = np.arccos(np.clip(W / np.where(b > 1e-300, b, 1e-300), -1.0, 1.0))
+    out = np.full_like(lo, np.inf)
+    for psi in (lo, hi, np.clip(crit, lo, hi)):
+        sn = np.sin(psi)
+        out = np.where(sn > 1e-9, np.minimum(out, (b - W * np.cos(psi)) / np.where(sn > 1e-9, sn, 1.0)), out)
+    return out
+
+
+@njit(cache=True)
+def _push_and_side(A, B, up, cap):
+    """
+    max of A.d + B.e over unit d within `cap` of `up` and unit e at a right angle to d, for vectors A and B that need
+    not be parallel (weight + payload moment against the side force).  Without a cap it is sigma_1 + sigma_2 of the
+    3 x 2 matrix [A B]; with one, the best d is that same maximizer if it lies inside the cap, else on its edge.
+    """
+    AA, BB, AB = dot3(A, A), dot3(B, B), dot3(A, B)
+    cx = cross3(A, B)
+    det = np.sqrt(dot3(cx, cx))
+    best = np.sqrt(max(AA + BB + 2.0 * det, 0.0))
+    if cap >= np.pi - 1e-12:
+        return best
+    # the free maximizer: first column of the polar factor M (M^T M)^(-1/2)
+    if det > 1e-12 * max(AA + BB, 1e-300):
+        # (M^T M)^(1/2) = (M^T M + det I) / best ; its inverse times M^T gives d = (A (BB + det) - B AB) / (det best)
+        d = (A * (BB + det) - B * AB) / (det * best)
+        if dot3(d, up) >= np.cos(cap) * np.sqrt(dot3(d, d)):
+            return best
+    elif AA + BB > 0.0:                          # A and B parallel: d is any unit vector at the right angle to them
+        L = A if AA >= BB else B
+        ln = np.sqrt(dot3(L, L))
+        sb = np.sqrt(BB)
+        wa = np.sqrt(AA) * (1.0 if dot3(A, L) >= 0.0 else -1.0)
+        psi0 = np.arccos(min(1.0, max(-1.0, dot3(L, up) / ln)))
+        psi = min(max(np.arctan2(sb, wa), max(0.0, psi0 - cap)), min(np.pi, psi0 + cap))
+        return wa * np.cos(psi) + sb * np.sin(psi)
     else:
-        h_tau = np.max(np.abs(normals[:, 3:]) * tr, axis=1)
-    c = nF if cap >= np.pi - 1e-12 else cap_support(nF_vec, up, cap)
-    h_rest = h_tau if side <= 0.0 else h_tau + side * band_support(nF_vec, up, cap)
-    return nF, c, h_tau, h_rest
+        return 0.0
+    h = np.array([1.0, 0.0, 0.0]) if abs(up[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    e1 = cross3(up, h)
+    e1 = e1 / np.sqrt(dot3(e1, e1))
+    e2 = cross3(up, e1)
+    sc, cc = np.sin(cap), np.cos(cap)
+    a0, a1, a2 = cc * dot3(A, up), sc * dot3(A, e1), sc * dot3(A, e2)
+    b0, b1, b2 = cc * dot3(B, up), sc * dot3(B, e1), sc * dot3(B, e2)
+    n = 24
+    vals = np.empty(n)
+    for k in range(n):
+        t = 2.0 * np.pi * k / n
+        c, s = np.cos(t), np.sin(t)
+        p = b0 + b1 * c + b2 * s
+        vals[k] = a0 + a1 * c + a2 * s + np.sqrt(max(BB - p * p, 0.0))
+    top = -np.inf
+    g = 0.6180339887498949
+    for k in range(n):
+        if vals[k] < vals[k - 1] or vals[k] < vals[(k + 1) % n]:
+            continue
+        lo, hi = 2.0 * np.pi * (k - 1) / n, 2.0 * np.pi * (k + 1) / n
+        for _ in range(32):                      # golden section inside the bracket
+            t1, t2 = hi - g * (hi - lo), lo + g * (hi - lo)
+            p1, p2 = b0 + b1 * np.cos(t1) + b2 * np.sin(t1), b0 + b1 * np.cos(t2) + b2 * np.sin(t2)
+            f1 = a0 + a1 * np.cos(t1) + a2 * np.sin(t1) + np.sqrt(max(BB - p1 * p1, 0.0))
+            f2 = a0 + a1 * np.cos(t2) + a2 * np.sin(t2) + np.sqrt(max(BB - p2 * p2, 0.0))
+            if f1 > f2:
+                hi = t2
+            else:
+                lo = t1
+        top = max(top, f1, f2)
+    return top
 
 
-def fit_job(h_Z, c, h_rest, weight_req, weight_light=None):
+@njit(cache=True)
+def _push_and_side_rows(A, B, up, cap):
+    out = np.empty(A.shape[0])
+    for i in range(A.shape[0]):
+        out[i] = _push_and_side(A[i], B[i], up, cap)
+    return out
+
+
+class Job:
     """
-    Does (weight_req x weight piece + rest) fit inside the reachable shape?
+    What the drone has to do, seen from every face direction: the weight in every allowed attitude, a side force at a
+    right angle to it, and the torque reserve.
+      nF, lo, hi   |n_F| and the angles the weight-carrying thrust can make with n_F
+      c            weight piece per newton of weight (without side force)
+      h_tau        torque reserve (shared budget = octahedron, or all three axes at once = box)
+      side         side force [N] that is part of the job (hover_check.side_force_reserve)
+    """
+
+    def __init__(self, normals, tr, tr_mode, cap, up, side):
+        self.normals, self.cap, self.up, self.side = normals, cap, up, float(side)
+        self.nF_vec = normals[:, :3]
+        self.nF, self.lo, self.hi = polar_range(self.nF_vec, up, cap)
+        if tr_mode == "all_axes":
+            self.h_tau = (np.abs(normals[:, 3:]) * tr).sum(axis=1)
+        else:
+            self.h_tau = np.max(np.abs(normals[:, 3:]) * tr, axis=1)
+        self.c = self.nF * np.cos(self.lo)
+
+    def force(self, weight_req, weight_light=None, side=None):
+        """Reach of weight + side force on every face (without the torque); the worst weight between the two given."""
+        S = self.side if side is None else side
+        if S <= 0.0:
+            return _weight_piece(self.c, weight_req, weight_light)
+        need = force_need(self.nF, self.lo, self.hi, weight_req, S)
+        if weight_light is not None and weight_light < weight_req:
+            need = np.maximum(need, force_need(self.nF, self.lo, self.hi, weight_light, S))
+        return need
+
+
+def fit_job(h_Z, job, weight_req, weight_light=None):
+    """
+    Does the job (weight_req in every allowed attitude + side force + torque reserve) fit inside the reachable shape?
     weight_light (below weight_req) asks for the same job at every weight from weight_light up to
     weight_req: with one-way motors a LIGHTER drone can be the harder case, because the weight is what
     lets the motors be throttled down to steer.
@@ -1995,23 +2281,65 @@ def fit_job(h_Z, c, h_rest, weight_req, weight_light=None):
         deficit        [N] missing on faces the scale factor cannot see (only with idling one-way motors)
         min_weight     smallest weight [N] the drone needs to keep its reserves (0 for reversible motors)
     """
-    if weight_light is None or weight_light >= weight_req:
-        h_H = weight_req * c + h_rest
-    else:
-        h_H = np.where(c >= 0.0, weight_req, weight_light) * c + h_rest
+    h_tau, c = job.h_tau, job.c
+    h_H = job.force(weight_req, weight_light) + h_tau
     active = h_H > 1e-12
-    s_star = float(np.min(h_Z[active] / h_H[active])) if np.any(active) else float("inf")
-    flat = np.abs(c) <= 1e-7
-    torque_ok = bool(np.all(h_Z[flat] >= h_rest[flat] - 1e-9))
-    rows = c > 1e-7
-    r_star = float(np.min((h_Z[rows] - h_rest[rows]) / c[rows])) if np.any(rows) else 0.0
+    factor_rows = h_Z[active] / h_H[active]
+    s_star = float(np.min(factor_rows)) if np.any(active) else float("inf")
+    if job.side <= 0.0:
+        flat = np.abs(c) <= 1e-7
+        torque_ok = bool(np.all(h_Z[flat] >= h_tau[flat] - 1e-9))
+        rows = c > 1e-7
+        force_rows = (h_Z[rows] - h_tau[rows]) / c[rows]
+        r_star = float(np.min(force_rows)) if np.any(rows) else 0.0
+        neg = c < -1e-7
+        min_weight = float(max(0.0, np.max((h_tau[neg] - h_Z[neg]) / (-c[neg])))) if np.any(neg) else 0.0
+    else:
+        push = job.nF > 1e-7
+        torque_ok = bool(np.all(h_Z[~push] >= h_tau[~push] - 1e-9))
+        r_star, min_weight, force_rows = 0.0, 0.0, np.zeros(0)
+        if np.any(push):
+            nF = job.nF[push]
+            top, bottom, level = _weight_limits(nF, job.lo[push], job.hi[push], job.side, (h_Z - h_tau)[push] / nF)
+            torque_ok = torque_ok and bool(np.all(level))
+            r_star, min_weight, force_rows = float(np.min(top)), float(np.max(bottom)), top[np.isfinite(top)]
     if not torque_ok:
         r_star = min(r_star, 0.0)
     quiet = ~active
     deficit = float(max(0.0, np.max(h_H[quiet] - h_Z[quiet]))) if np.any(quiet) else 0.0
-    neg = c < -1e-7
-    min_weight = float(max(0.0, np.max((h_rest[neg] - h_Z[neg]) / (-c[neg])))) if np.any(neg) else 0.0
-    return dict(safety_factor=s_star, min_force=r_star, torque_ok=torque_ok, deficit=deficit, min_weight=min_weight)
+    return dict(safety_factor=s_star, min_force=r_star, torque_ok=torque_ok, deficit=deficit, min_weight=min_weight,
+                factor_rows=factor_rows, force_rows=force_rows)
+
+
+def thrust_headroom(a_faces, tab, job, weight, weight_light=None):
+    """
+    How strong the motors must be for the hover job at the real weight (margin 1): the smallest factor s so that the job
+    still fits when every motor reaches only s x its max thrust (idle thrust unchanged).  Exact: on every face the reach
+    is s x (what the limits give) + (what idling motors give).  0.80 = the job survives motors 20% weaker than planned.
+    """
+    idle = np.maximum(tab.t_lo, 0.0)
+    strong = reach(a_faces, tab.t_fwd, np.maximum(tab.t_rev_eff, 0.0))
+    fixed = -(idle * np.maximum(-a_faces, 0.0)).sum(axis=1)
+    need = job.force(weight, weight_light) + job.h_tau - fixed
+    rows = need > 1e-9
+    if np.any(rows & (strong <= 1e-12)):
+        return float("inf")
+    return float(np.max(need[rows] / strong[rows])) if np.any(rows) else 0.0
+
+
+def simple_split_fit(G, tab, weight_req, weight_light=None):
+    """
+    The hover job when the flight controller splits every command with the plain least-squares table (allocation_matrix
+    in the results, the mixer table) and nothing else.  Then each thrust is one row of that table times the command, and
+    the commands that keep all thrusts inside their limits form a shape whose faces are exactly those rows.
+    """
+    P = np.linalg.pinv(G)
+    rows = np.vstack((P, -P))
+    limits = np.concatenate((tab.t_fwd, tab.t_rev_eff))
+    job = Job(rows, TORQUE_RESERVE, TORQUE_MODE, ATT_CAP, UP_AXIS, SIDE_RESERVE)
+    fit = fit_job(limits, job, weight_req, weight_light)
+    shortfall, ok = job_shortfall(fit, weight_req)
+    return dict(safety_factor=reported_factor(fit, shortfall, ok), min_force=max(0.0, fit["min_force"]))
 
 
 def job_shortfall(fit, weight_req):
@@ -2068,53 +2396,76 @@ def hover_capability(A_F, A_M, total_mass, t_fwd=None, t_rev=None, torque_reserv
         return dict(safety_factor=0.0, min_force=0.0, torque_ok=False, deficit=0.0, min_weight=0.0)
     normals, a = faces
     h_Z = reach(a, t_fwd, t_rev)
-    _, c, _, h_rest = job_pieces(normals, tr, tr_mode, np.pi if cap >= np.pi - 1e-12 else cap, up, side)
-    return fit_job(h_Z, c, h_rest, total_mass * gravity * margin)
+    return fit_job(h_Z, Job(normals, tr, tr_mode, cap, up, side), total_mass * gravity * margin)
 
 
-def max_payload(normals, h_Z, h_rest, base_mass, lever, grav_req, cap, up):
+def smallest(values, beta=None):
     """
-    Largest point mass [kg] that can be added at `lever` (its position relative to the centre of mass)
-    while the hover job still fits.  The payload adds weight AND shifts the centre of mass; both are
+    The smallest entry; with beta, a smooth stand-in for it (soft minimum, never above the real one; the larger beta,
+    the closer).  The refinement uses the stand-in: the real minimum has a kink wherever two faces are equally weak.
+    """
+    if len(values) == 0:
+        return 0.0
+    m = float(np.min(values))
+    if beta is None or not np.isfinite(m):
+        return m
+    return m - float(np.log(np.sum(np.exp(-beta * (values - m))))) / beta
+
+
+def payload_rows(h_Z, job, base_mass, lever, grav_req):
+    """
+    For every face: the largest point mass [kg] that can be added at `lever` (its position relative to the centre of
+    mass) before the hover job no longer fits there.  The payload adds weight AND shifts the centre of mass; both are
     exact here: on each face the weight piece becomes g * cap_support((m + m_p) n_F + m_p (n_M x lever)).
-    The set of payloads that fit is an interval, so bisection finds its end.
+    The need on a face is a convex function of the payload that fits at 0, so bisection finds its one crossing.
     """
-    nF_vec = normals[:, :3]
-    shift = np.cross(normals[:, 3:], lever)
-    budget = h_Z - h_rest + 1e-9
+    shift = np.cross(job.normals[:, 3:], lever)
+    budget = h_Z - job.h_tau + 1e-9
+    side = job.side * job.nF_vec
 
-    def fits(mp):
-        V = (base_mass + mp) * nF_vec + mp * shift
-        return bool(np.all(grav_req * cap_support(V, up, cap) <= budget))
-
-    if not fits(0.0):
-        return 0.0
-    lo, hi = 0.0, max(0.05, 0.25 * base_mass)
-    while fits(hi) and hi < 1e4 * max(base_mass, 1.0):
-        lo, hi = hi, hi * 2.0
-    for _ in range(45):
-        mid = 0.5 * (lo + hi)
-        if fits(mid):
-            lo = mid
+    def fits(mp, sel):
+        V = grav_req * ((base_mass + mp)[:, None] * job.nF_vec[sel] + mp[:, None] * shift[sel])
+        if job.side > 0.0:
+            need = _push_and_side_rows(np.ascontiguousarray(V), np.ascontiguousarray(side[sel]), job.up, job.cap)
         else:
-            hi = mid
-    return lo
+            need = cap_support(V, job.up, job.cap)
+        return need <= budget[sel]
+
+    n = len(budget)
+    every = np.arange(n)
+    ok = fits(np.zeros(n), every)
+    lo, hi = np.zeros(n), np.full(n, max(0.05, 0.25 * base_mass))
+    grow = every[ok]
+    while len(grow) and hi[grow[0]] < 1e4 * max(base_mass, 1.0):     # double until it no longer fits
+        good = fits(hi[grow], grow)
+        lo[grow] = np.where(good, hi[grow], lo[grow])
+        hi[grow] = np.where(good, 2.0 * hi[grow], hi[grow])
+        grow = grow[good]
+        if len(grow) < np.sum(ok):                                   # a face has its limit: the others only matter
+            break                                                    # below it (their hi is a lower bound)
+    top = float(np.min(hi[ok])) if np.any(ok) else 0.0
+    sel = every[ok]
+    hi[sel] = np.minimum(hi[sel], 2.0 * top)
+    lo[sel] = np.minimum(lo[sel], hi[sel])
+    for _ in range(45):
+        mid = 0.5 * (lo[sel] + hi[sel])
+        good = fits(mid, sel)
+        lo[sel] = np.where(good, mid, lo[sel])
+        hi[sel] = np.where(good, hi[sel], mid)
+    return np.where(ok, lo, 0.0)
 
 
-def max_side_force(normals, h_Z, c, h_tau, weight_req, cap, up, weight_light=None):
+def side_force_rows(h_Z, job, weight_req, weight_light=None):
     """
-    Largest sideways force [N] available in every horizontal direction while hovering with the torque reserve.
-    weight_light: also at every weight down to this one (faces on which weight helps use the light value).
+    For every face: the largest sideways force [N], in any horizontal direction, while hovering with the torque
+    reserve.  weight_light: also at every weight down to this one (faces on which weight helps use the light value).
     """
-    unit = band_support(normals[:, :3], up, cap)
-    rows = unit > 1e-9
-    if not np.any(rows):
-        return 0.0
-    if weight_light is None or weight_light >= weight_req:
-        held = weight_req * c[rows]
-    else:
-        held = np.where(c[rows] >= 0.0, weight_req, weight_light) * c[rows]
-    return float(np.min((h_Z[rows] - held - h_tau[rows]) / unit[rows]))
+    push = job.nF > 1e-9
+    b = (h_Z - job.h_tau)[push] / job.nF[push]
+    out = _side_limit(job.lo[push], job.hi[push], weight_req, b)
+    if weight_light is not None and weight_light < weight_req:
+        out = np.minimum(out, _side_limit(job.lo[push], job.hi[push], weight_light, b))
+    return out[np.isfinite(out)]
 
 
 def _weight_piece(c, weight_req, weight_light=None):
@@ -2124,73 +2475,69 @@ def _weight_piece(c, weight_req, weight_light=None):
     return np.where(c >= 0.0, weight_req, weight_light) * c
 
 
-def max_angular_accel(normals, h_Z, c, h_tau, h_rest, weight_req, J, weight_light=None):
+def angular_accel_rows(h_Z, job, weight_req, J, weight_light=None):
     """
-    Largest angular acceleration [rad/s^2] available about EVERY axis while hovering at every allowed attitude.
+    For every face: the largest angular acceleration [rad/s^2] about ANY axis while hovering at every allowed attitude.
     It takes the place of the torque reserve (the side-force reserve is kept).  At hover the torque for an angular
     acceleration alpha is J alpha (no gyroscopic term), so the piece on face n is |alpha| * |J n_M| (J symmetric).
     """
-    unit = np.linalg.norm(normals[:, 3:] @ J, axis=1)
+    unit = np.linalg.norm(job.normals[:, 3:] @ J, axis=1)
     rows = unit > 1e-12
-    if not np.any(rows):
-        return 0.0
-    free = h_Z - _weight_piece(c, weight_req, weight_light) - (h_rest - h_tau)
-    return float(np.min(free[rows] / unit[rows]))
+    free = h_Z - job.force(weight_req, weight_light)
+    return free[rows] / unit[rows]
 
 
-def max_contact_force(normals, h_Z, c, h_rest, weight_req, w_contact, weight_light=None):
+def contact_force_rows(h_Z, job, weight_req, w_contact, weight_light=None):
     """
-    Largest force [N] a tool can press along goal.contact_direction at goal.contact_point while the drone hovers at
-    every allowed attitude and keeps its torque and side-force reserves.  w_contact is the wrench the rotors must
-    add per newton of contact force: the force along the direction plus its moment about the centre of mass.
-    Faces that the contact does not push against only need the hover job itself (checked by the caller).
+    For every face: the largest force [N] a tool can press along goal.contact_direction at goal.contact_point while
+    the drone hovers at every allowed attitude and keeps its torque and side-force reserves.  w_contact is the wrench
+    the rotors must add per newton of contact force: the force along the direction plus its moment about the centre of
+    mass.  Faces that the contact does not push against only need the hover job itself (checked by the caller).
     """
-    k = normals @ w_contact
+    k = job.normals @ w_contact
     rows = k > 1e-12
-    if not np.any(rows):
-        return 0.0
-    free = h_Z - _weight_piece(c, weight_req, weight_light) - h_rest
-    return float(np.min(free[rows] / k[rows]))
+    free = h_Z - job.force(weight_req, weight_light) - job.h_tau
+    return free[rows] / k[rows]
 
 
-def max_tilt(normals, h_Z, h_tau, weight_req, up, side, weight_light=None, steps=30):
+def tilt_rows(h_Z, job, weight_req, weight_light=None, steps=30):
     """
-    Largest tilt from upright [rad] up to which the whole hover job (weight, torque reserve, side-force reserve)
-    still fits.  A wider cap only ever asks for more, so bisection finds the edge (30 steps: about 3e-9 rad).
-    0 if not even upright works.  Same pieces as cap_support / band_support, with the angles worked out once.
+    For every face: the largest tilt from upright [rad] up to which the whole hover job (weight, torque reserve,
+    side-force reserve) still fits there.  A wider cap only ever asks for more, so bisection finds the edge
+    (30 steps: about 3e-9 rad).  0 if not even upright works.
     """
-    nF = normals[:, :3]
-    nrm = np.linalg.norm(nF, axis=1)
-    psi = np.arccos(np.clip((nF @ up) / np.where(nrm > 1e-300, nrm, 1.0), -1.0, 1.0))
-    off_level = np.abs(np.pi / 2.0 - psi)
-    tol = 1e-9 * max(1.0, float(np.max(np.abs(h_Z))))
+    nrm = job.nF
+    psi = np.arccos(np.clip((job.nF_vec @ job.up) / np.where(nrm > 1e-300, nrm, 1.0), -1.0, 1.0))
+    room = h_Z + 1e-9 * max(1.0, float(np.max(np.abs(h_Z)))) - job.h_tau
 
     def fits(cap):
-        c = nrm * np.cos(np.maximum(0.0, psi - cap))
-        need = _weight_piece(c, weight_req, weight_light) + h_tau
-        if side > 0.0:
-            need = need + side * (nrm if cap >= np.pi / 2.0 else nrm * np.cos(np.maximum(0.0, off_level - cap)))
-        return bool(np.all(need <= h_Z + tol))
+        lo_, hi_ = np.maximum(0.0, psi - cap), np.minimum(np.pi, psi + cap)
+        if job.side > 0.0:
+            need = force_need(nrm, lo_, hi_, weight_req, job.side)
+            if weight_light is not None and weight_light < weight_req:
+                need = np.maximum(need, force_need(nrm, lo_, hi_, weight_light, job.side))
+        else:
+            need = _weight_piece(nrm * np.cos(lo_), weight_req, weight_light)
+        return need <= room
 
-    if not fits(0.0):
-        return 0.0
-    if fits(np.pi):
-        return float(np.pi)
-    lo, hi = 0.0, float(np.pi)
+    n = len(nrm)
+    upright, always = fits(np.zeros(n)), fits(np.full(n, np.pi))
+    lo, hi = np.zeros(n), np.full(n, np.pi)
     for _ in range(steps):
         mid = 0.5 * (lo + hi)
-        if fits(mid):
-            lo = mid
-        else:
-            hi = mid
-    return lo
+        good = fits(mid)
+        lo, hi = np.where(good, mid, lo), np.where(good, hi, mid)
+    return np.where(always, np.pi, np.where(upright, lo, 0.0))
 
 
-def motor_out_analysis(G, normals, a, t_fwd, t_rev, total_mass, cap=None, tr_scale=None, margin=None):
+def motor_out_analysis(G, normals, a, t_fwd, t_rev, total_mass, cap=None, tr_scale=None, margin=None, beta=None):
     """
     Stops each motor in turn (thrust fixed at 0) and repeats the exact hover test on the remaining ones.
     A stopped motor only removes its own term from the reach of every face, so this costs almost nothing.
-    Returns per-rotor safety factors, whether full 6-D control is kept, and the worst-case shortfall.
+    With hover_check.min_weight_factor below 1 the lighter drone must pass too (version 3.6).  The side-force reserve is
+    not part of this job.
+    Returns per-rotor safety factors, whether full 6-D control is kept, and the worst-case shortfall.  beta: also a
+    smooth stand-in for the worst factor (see smallest), for the refinement.
     """
     cap = FAIL_CAP if cap is None else cap
     tr_scale = FAIL_TR_SCALE if tr_scale is None else tr_scale
@@ -2198,21 +2545,26 @@ def motor_out_analysis(G, normals, a, t_fwd, t_rev, total_mass, cap=None, tr_sca
     n = G.shape[1]
     contrib = t_fwd * np.maximum(a, 0.0) + t_rev * np.maximum(-a, 0.0)
     h_Z = contrib.sum(axis=1)
-    _, c, _, h_rest = job_pieces(normals, TORQUE_RESERVE * tr_scale, TORQUE_MODE, cap, UP_AXIS, 0.0)
+    job = Job(normals, TORQUE_RESERVE * tr_scale, TORQUE_MODE, cap, UP_AXIS, 0.0)
     weight_req = total_mass * GRAVITY * margin
-    factors, controls, worst = [], [], 0.0
+    weight_light = None if MIN_WEIGHT_FACTOR >= 1.0 else total_mass * GRAVITY * MIN_WEIGHT_FACTOR
+    factors, controls, worst, rows = [], [], 0.0, []
     ranks = np.linalg.matrix_rank(np.stack([np.delete(G, k, axis=1) for k in range(n)]))   # all N cases in one call
     for k in range(n):
         full = bool(ranks[k] == 6)
-        fit = fit_job(h_Z - contrib[:, k], c, h_rest, weight_req)
+        fit = fit_job(h_Z - contrib[:, k], job, weight_req, weight_light)
+        rows.append(fit["factor_rows"])
         shortfall, ok = job_shortfall(fit, weight_req)
         if not full:
             shortfall, ok = max(shortfall, 1.0), False
         factors.append(reported_factor(fit, shortfall, ok) if full else 0.0)
         controls.append(full)
         worst = max(worst, shortfall)
-    return dict(safety_factors=factors, full_control=controls, shortfall=worst,
-                ok=worst <= 1e-9, worst_rotor=int(np.argmin(factors)), worst_factor=float(np.min(factors)))
+    out = dict(safety_factors=factors, full_control=controls, shortfall=worst,
+               ok=worst <= 1e-9, worst_rotor=int(np.argmin(factors)), worst_factor=float(np.min(factors)))
+    if beta is not None:
+        out["smooth_factor"] = smallest(np.concatenate(rows), beta)
+    return out
 
 
 # =============================================================================
@@ -2412,7 +2764,7 @@ def hover_operating_points(tab, thrusts):
         d = ROTOR_TYPES[nm]["derived"]
         T = float(thrusts[i])
         row = dict(rotor=i + 1, type=nm, thrust_N=T, throttle=None, rpm=None, current_A=None, current_limit_A=None)
-        if d is not None and d["curve"]:
+        if d is not None and d["curve"] and T >= 0.0:      # the curve is forward thrust: no numbers for a reversed rotor
             c = d["curve"]
             Ts = np.array([p["thrust"] for p in c])
             Tq = float(np.clip(abs(T), Ts[0], Ts[-1]))
@@ -2443,6 +2795,8 @@ def flight_minutes(power_w):
     if FLIGHT_TABLE is not None:
         from propulsion import flight_minutes_from_table
         return flight_minutes_from_table(FLIGHT_TABLE, power_w)
+    if BATTERY_WH > 0 and power_w > FIXED_PACK_W:
+        return 0.0                            # more than a fixed-voltage pack may deliver (battery.max_current)
     return (60.0 * BATTERY_WH * USABLE_FRACTION / power_w) if BATTERY_WH > 0 else None
 
 
@@ -2451,8 +2805,8 @@ def hover_power(G, total_mass, tab, payload=0.0, lever=None):
     Electrical hover power [W] at the upright attitude and (for omnidirectional jobs) along the 6 body axes.
     payload [kg] at lever (relative to the centre of mass) adds its weight and the moment it makes.
     """
-    powers, thrusts = [], None
-    for k, d in enumerate(hover_attitudes()):
+    powers, thrusts = [], []
+    for d in hover_attitudes():
         if payload > 0.0:
             w = np.concatenate(((total_mass + payload) * GRAVITY * d, payload * GRAVITY * np.cross(lever, d)))
         else:
@@ -2462,13 +2816,12 @@ def hover_power(G, total_mass, tab, payload=0.0, lever=None):
         if T is None:
             return None
         powers.append(P)
-        if k == 0:
-            thrusts = T
+        thrusts.append(T)
     powers = np.array(powers)
     mean = float(np.mean(powers))
     flight = flight_minutes(mean + AVIONICS_W)
     return dict(upright=float(powers[0]), mean=mean, worst=float(np.max(powers)), best=float(np.min(powers)),
-                upright_thrusts=thrusts, flight_time_min=flight, attitudes=len(powers))
+                upright_thrusts=thrusts[0], thrusts=thrusts, flight_time_min=flight, attitudes=len(powers))
 
 
 def reference_power(tab, mass):
@@ -2506,20 +2859,30 @@ def reference_flight(tab):
 
 def payload_for_flight(G, total_mass, tab, lever, upper):
     """Largest payload in [0, upper] kg with which the drone still hovers for requirements.min_flight_time_min."""
-    def ok(mp):
+    def spare(mp):
         pw = hover_power(G, total_mass, tab, mp, lever)
-        return pw is not None and pw["flight_time_min"] is not None and pw["flight_time_min"] >= REQ_FLIGHT_MIN
-    if upper <= 0.0 or ok(upper):
+        return -REQ_FLIGHT_MIN if pw is None or pw["flight_time_min"] is None else pw["flight_time_min"] - REQ_FLIGHT_MIN
+    if upper <= 0.0:
         return upper
-    if not ok(0.0):
+    f_hi = spare(upper)
+    if f_hi >= 0.0:
+        return upper
+    lo, hi, f_lo = 0.0, upper, spare(0.0)
+    if f_lo < 0.0:
         return 0.0
-    lo, hi = 0.0, upper
-    for _ in range(14):
-        mid = 0.5 * (lo + hi)
-        if ok(mid):
-            lo = mid
+    # false position (Illinois variant): the flight time falls smoothly with the payload, so a few steps give it to
+    # 1e-9 kg; the refinement takes differences of this number, which 14 halvings were too coarse for
+    for _ in range(40):
+        mid = (lo * f_hi - hi * f_lo) / (f_hi - f_lo)
+        if not (lo < mid < hi):
+            mid = 0.5 * (lo + hi)
+        f = spare(mid)
+        if f >= 0.0:
+            lo, f_lo, f_hi = mid, f, 0.5 * f_hi
         else:
-            hi = mid
+            hi, f_hi, f_lo = mid, f, 0.5 * f_lo
+        if hi - lo < 1e-9 or f == 0.0 or (f > 0.0 and f < 1e-9 * REQ_FLIGHT_MIN):
+            break
     return lo
 
 
@@ -2530,12 +2893,21 @@ def tip_radius(p_prop, u, R_prop):
     return np.sqrt(np.sum(p_prop * p_prop, axis=0) + R_prop ** 2 + 2.0 * R_prop * perp)
 
 
-def analyze_configuration(x, spin, detail=False, force_goal=False):
+def hub_exit(u_arm):
+    """Distance from the origin to where each arm direction leaves the hub box."""
+    with np.errstate(divide="ignore"):
+        t = (np.sign(u_arm) * BOX_HE[0][:, None] + BOX_C[0][:, None]) / np.where(np.abs(u_arm) > 1e-12, u_arm, np.inf)
+    return np.min(np.where(np.abs(u_arm) > 1e-12, t, np.inf), axis=0)
+
+
+def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
     """
     Full evaluation of one design.  detail=True also computes the report-only numbers (payload capacity,
     side force, one-motor-out table, hover power) even when the goal does not need them.
     force_goal=True computes the goal value even for designs that break a rule (used by the local
     refinement, which needs the goal to change smoothly across the edge of the valid region).
+    smooth=beta adds the entry "smooth": the goal and the safety factors with every "worst of many" replaced by a soft
+    minimum (see smallest), which the gradient-based refinement can follow through the kinks (version 3.6).
     """
     local_N = len(x) // 5
     tab = rotor_table(local_N)
@@ -2641,14 +3013,14 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
     weight_req = total_mass * GRAVITY * WEIGHT_MARGIN
     faces = build_faces(G)
     if faces is None:
-        hover_cap = dict(safety_factor=0.0, min_force=0.0, torque_ok=False, deficit=0.0, min_weight=0.0)
-        normals = a_faces = h_Z = c_w = h_tau = h_rest = None
+        hover_cap = dict(safety_factor=0.0, min_force=0.0, torque_ok=False, deficit=0.0, min_weight=0.0,
+                         factor_rows=np.zeros(1), force_rows=np.zeros(1))
+        normals = a_faces = h_Z = job = None
     else:
         normals, a_faces = faces
         h_Z = reach(a_faces, tab.t_fwd, tab.t_rev_eff)
-        _, c_w, h_tau, h_rest = job_pieces(normals, TORQUE_RESERVE, TORQUE_MODE,
-                                           np.pi if FULL_SPHERE else ATT_CAP, UP_AXIS, SIDE_RESERVE)
-        hover_cap = fit_job(h_Z, c_w, h_rest, weight_req,
+        job = Job(normals, TORQUE_RESERVE, TORQUE_MODE, ATT_CAP, UP_AXIS, SIDE_RESERVE)
+        hover_cap = fit_job(h_Z, job, weight_req,
                             None if MIN_WEIGHT_FACTOR >= 1.0 else total_mass * GRAVITY * MIN_WEIGHT_FACTOR)
     cap_shortfall, cap_ok = job_shortfall(hover_cap, weight_req)
 
@@ -2729,14 +3101,15 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
         if faces is None:
             failure_shortfall = 1.0 if REQ_FAIL else 0.0
         else:
-            failure = motor_out_analysis(G, normals, a_faces, tab.t_fwd, tab.t_rev_eff, total_mass)
+            failure = motor_out_analysis(G, normals, a_faces, tab.t_fwd, tab.t_rev_eff, total_mass, beta=smooth)
             failure_shortfall = failure["shortfall"] if REQ_FAIL else 0.0
 
-    # Arm stiffness: each arm as a tube clamped at the hub radius with its rotor as the tip mass
+    # Arm stiffness: each arm as a tube clamped at the hub surface with its rotor as the tip mass
     arm_hz = arm_defl = arm_tilt = None
     arm_shortfall = 0.0
     if REQ_ARM_HZ > 0.0 or detail:
-        arm_free = np.maximum(H_arm - R_HUB, 1e-3)
+        # version 3.6: clamped where the arm leaves the hub box (up to 3.5: at arm.hub_radius, for every arm)
+        arm_free = np.maximum(H_arm - hub_exit(u_arm), 1e-3)
         tip_mass = tab.m_rotor + 0.24 * tab.rho_arm * arm_free
         arm_hz = np.sqrt(3.0 * tab.arm_EI / (tip_mass * arm_free ** 3)) / (2.0 * np.pi)
         # bending load: the part of the largest thrust (either direction) that acts across the arm
@@ -2760,16 +3133,19 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
     if REQ_ARM_HZ > 0.0:
         is_feasible = is_feasible and (arm_shortfall <= 1e-9)
 
-    # Hover power is the only expensive number: computed for designs that pass everything else, when needed
+    # Hover power is the only expensive number: computed when the goal or the report needs it, and, with a minimum
+    # flight time, for every design that can hover.  (Up to 3.5 the flight time was only charged once every other rule
+    # passed, so a design that broke another rule scored better than the same design made legal.)
     power = None
     flight_shortfall = 0.0
     wants_goal = is_feasible or force_goal
-    if faces is not None and hover_ok and ((wants_goal and (GOAL in ("efficiency", "flight_time") or REQ_FLIGHT_MIN > 0.0))
-                                           or detail):
+    needs_power = wants_goal and GOAL in ("efficiency", "flight_time")
+    if faces is not None and ((hover_ok and (needs_power or REQ_FLIGHT_MIN > 0.0 or detail))
+                              or (force_goal and (needs_power or REQ_FLIGHT_MIN > 0.0))):
         power = hover_power(G, total_mass, tab)
-    if REQ_FLIGHT_MIN > 0.0 and is_feasible:
+    if REQ_FLIGHT_MIN > 0.0:
         if power is None or power["flight_time_min"] is None:
-            flight_shortfall = 1.0
+            flight_shortfall = 1.0          # cannot hover yet, so no flight time at all
         else:
             flight_shortfall = max(0.0, 1.0 - power["flight_time_min"] / REQ_FLIGHT_MIN)
         is_feasible = is_feasible and flight_shortfall <= 1e-9
@@ -2784,23 +3160,38 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
     if arm_shortfall > 0.0:
         extra_penalty += PEN["arm_frequency"] * HOVER_SHORTFALL_SCALE * arm_shortfall
 
+    headroom = split = None                  # report only (version 3.6)
+    if detail and faces is not None:
+        light = None if MIN_WEIGHT_FACTOR >= 1.0 else total_mass * GRAVITY * MIN_WEIGHT_FACTOR
+        headroom = thrust_headroom(a_faces, tab, job, total_mass * GRAVITY, light)
+        split = simple_split_fit(G, tab, total_mass * GRAVITY, light)
+
     # ---- the goal: one physical number to maximize (plus a small share of the balance score) -----
     weight = total_mass * GRAVITY
     goal_value = composite_score
     goal_score = composite_score
     payload_kg = side_force_n = None
     weight_light = None if MIN_WEIGHT_FACTOR >= 1.0 else weight * MIN_WEIGHT_FACTOR
+    goal_rows = None                        # the goal on every face, before taking the smallest (refinement only)
     if faces is not None and (detail or (wants_goal and GOAL in ("payload", "side_force"))):
         if detail or GOAL == "payload":
-            payload_kg = max_payload(normals, h_Z, h_rest, total_mass, PAYLOAD_POS - com_vector,
-                                     GRAVITY * WEIGHT_MARGIN, np.pi if FULL_SPHERE else ATT_CAP, UP_AXIS)
+            rows = payload_rows(h_Z, job, total_mass, PAYLOAD_POS - com_vector, GRAVITY * WEIGHT_MARGIN)
+            if GOAL == "payload":
+                goal_rows = rows / total_mass
+            payload_kg = smallest(rows)
             if not cap_ok:
                 payload_kg = 0.0       # a design that cannot do the job itself carries nothing
-            elif REQ_FLIGHT_MIN > 0.0 and payload_kg > 0.0 and (is_feasible or detail):
+            elif REQ_FLIGHT_MIN > 0.0 and payload_kg > 0.0 and (is_feasible or force_goal or detail):
                 # version 3.4: the payload must also leave the required hover time (heavier = more power)
-                payload_kg = payload_for_flight(G, total_mass, tab, PAYLOAD_POS - com_vector, payload_kg)
+                limited = payload_for_flight(G, total_mass, tab, PAYLOAD_POS - com_vector, payload_kg)
+                if limited < payload_kg and goal_rows is not None:
+                    goal_rows = np.append(goal_rows, limited / total_mass)
+                payload_kg = limited
         if detail or GOAL == "side_force":
-            side_force_n = max_side_force(normals, h_Z, c_w, h_tau, weight_req, ATT_CAP, UP_AXIS, weight_light)
+            rows = side_force_rows(h_Z, job, weight_req, weight_light)
+            if GOAL == "side_force":
+                goal_rows = rows / weight
+            side_force_n = smallest(rows)
             if not cap_ok:
                 side_force_n = min(side_force_n, 0.0)
     # version 3.3 goals: steering authority, contact force at a tool, tilt range (exact face tests, like the above)
@@ -2808,14 +3199,23 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
     agility_raw = contact_raw = None
     if faces is not None:
         if detail or GOAL == "agility":
-            agility_raw = max_angular_accel(normals, h_Z, c_w, h_tau, h_rest, weight_req, J_total, weight_light)
+            rows = angular_accel_rows(h_Z, job, weight_req, J_total, weight_light)
+            if GOAL == "agility":
+                goal_rows = rows * L_INERTIA / GRAVITY
+            agility_raw = smallest(rows)
             agility = agility_raw if cap_ok else min(agility_raw, 0.0)
         if detail or GOAL == "contact_force":
             w_contact = np.concatenate((CONTACT_DIR, np.cross(CONTACT_POS - com_vector, CONTACT_DIR)))
-            contact_raw = max_contact_force(normals, h_Z, c_w, h_rest, weight_req, w_contact, weight_light)
+            rows = contact_force_rows(h_Z, job, weight_req, w_contact, weight_light)
+            if GOAL == "contact_force":
+                goal_rows = rows / weight
+            contact_raw = smallest(rows)
             contact_n = contact_raw if cap_ok else min(contact_raw, 0.0)
         if not FULL_SPHERE and (detail or (wants_goal and GOAL == "tilt_range")):
-            tilt = max_tilt(normals, h_Z, h_tau, weight_req, UP_AXIS, SIDE_RESERVE, weight_light)
+            rows = tilt_rows(h_Z, job, weight_req, weight_light)
+            if GOAL == "tilt_range":
+                goal_rows = rows / (np.pi / 2.0)
+            tilt = smallest(rows)
     if wants_goal and GOAL != "balance":
         if GOAL == "margin":
             goal_value = hover_cap["min_force"] / weight
@@ -2863,7 +3263,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
         if GOAL in ("margin", "payload"):
             proxy = hover_cap["min_force"] / weight
         elif GOAL == "side_force" and faces is not None:
-            proxy = max_side_force(normals, h_Z, c_w, h_tau, weight_req, ATT_CAP, UP_AXIS, weight_light) / weight
+            proxy = smallest(side_force_rows(h_Z, job, weight_req, weight_light)) / weight
         elif GOAL == "compact":
             proxy = 1.0 - max_tip / tab.tip_ref
         elif GOAL in ("efficiency", "flight_time") and UPRIGHT_JOB:
@@ -2880,7 +3280,28 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
             proxy = float(np.clip(proxy, -1.0, 3.0)) if np.isfinite(proxy) else -1.0
             guide_score = proxy + TIE_BALANCE * composite_score
 
+    soft = None
+    if smooth is not None:
+        balance = (smallest(s_W, smooth) + W_FORCE_TERM * smallest(s_F, smooth) + W_TORQUE_TERM * smallest(s_M, smooth))
+        if GOAL == "balance":
+            goal_soft = balance
+        else:
+            if GOAL == "margin":
+                goal_soft = smallest(hover_cap["force_rows"] / weight, smooth)
+            elif GOAL == "compact":
+                goal_soft = 1.0 + smallest(-tips / tab.tip_ref, smooth)
+            elif GOAL == "fault_tolerance":
+                goal_soft = failure["smooth_factor"] if failure is not None else 0.0
+            elif goal_rows is not None:
+                goal_soft = smallest(goal_rows, smooth)
+            else:                                       # efficiency, flight_time: smooth already
+                goal_soft = goal_value
+            goal_soft += TIE_BALANCE * balance
+        soft = dict(goal=goal_soft, hover=smallest(hover_cap["factor_rows"], max(smooth, 200.0)),
+                    failure=failure["smooth_factor"] if (REQ_FAIL and failure is not None) else None)
+
     return {
+        "smooth": soft,
         "sigma_min_W": sigma_min_W,
         "sigma_min_F": sigma_min_F,
         "sigma_min_M": sigma_min_M,
@@ -2907,6 +3328,8 @@ def analyze_configuration(x, spin, detail=False, force_goal=False):
         "hover_safety_factor": reported_factor(hover_cap, cap_shortfall, cap_ok),
         "hover_min_force": hover_cap["min_force"],
         "hover_min_weight": hover_cap["min_weight"],
+        "thrust_needed": headroom,
+        "simple_split": split,
         "total_mass": total_mass,
         "nf_max": nf_violation,
         "nf_violation": nf_violation,
@@ -3183,6 +3606,82 @@ def cobyla_polish(x0, spin, bounds, maxiter=6000):
     return best["x"], best["fun"]
 
 
+SMOOTH_STAGES = (15.0, 50.0, 200.0, 1000.0)    # sharpness of the soft minimum, stage by stage
+
+
+def smooth_polish(x0, spin, bounds, maxiter=40):
+    """
+    Local refinement that follows the slope (version 3.6).  Every goal here is a "worst of many" number: the weakest
+    direction, the weakest face, the worst stopped motor.  At a good design several of them are equally weak, so the
+    score has a ridge there, and COBYLA, which fits flat planes to the score, stalls on it.  This refinement rounds the
+    ridge off with a soft minimum, climbs with SLSQP (rules as constraints, slopes from small differences), sharpens the
+    soft minimum and climbs again.  Every design it looks at is scored with the real score; the best valid one is kept.
+    Returns (best design, its score); x0 itself if nothing better was found.
+    """
+    b = np.array(bounds, dtype=float)
+    lo, hi = b[:, 0], b[:, 1]
+    unit = np.tile([0.02 * _SEED_SCALE, 0.15, 0.15, 0.15, 0.15], len(x0) // 5)      # a typical step of each number
+    best = {"x": np.array(x0, dtype=float), "fun": float(objective_function(x0, spin))}
+
+    def full(z, beta):
+        x = np.clip(z * unit, lo, hi)
+        a = analyze_configuration(x, spin, force_goal=True, smooth=beta)
+        if a["is_feasible"]:
+            fun = float(-a["goal_score"] + a["aero_penalty"] + a["band_penalty"])
+            if fun < best["fun"]:
+                best["x"], best["fun"] = x, fun
+        soft = a["smooth"]
+        hover = min(soft["hover"], 10.0) - 1.0 if HOVER_METHOD == "all_attitudes" else -a["hover_penalty"]
+        rows = [-soft["goal"] + a["aero_penalty"],
+                -a["overlap_penalty"] * 100.0, -a["com_penalty"] * 100.0, -min(a["rank_violation"], 100.0) * 0.1,
+                -a["rotor_hit_violation"] * 10.0, -a["nf_violation"] * 100.0, hover,
+                0.0 if soft["failure"] is None else min(soft["failure"], 10.0) - 1.0,
+                -a["flight_shortfall"], -a["arm_shortfall"], -a["tip_violation"] * 100.0]
+        return np.nan_to_num(np.array(rows, dtype=float), nan=-100.0, posinf=100.0, neginf=-100.0)
+
+    z = np.array(x0, dtype=float) / unit
+    zlo, zhi = lo / unit, hi / unit
+    h = 1e-5
+    for beta in SMOOTH_STAGES:
+        seen = {}
+
+        def rows_at(z, beta=beta, seen=seen):
+            key = z.tobytes()
+            if key not in seen:
+                if len(seen) > 50:
+                    seen.clear()
+                seen[key] = full(z, beta)
+            return seen[key]
+
+        slopes = {}
+
+        def slopes_at(z, beta=beta, slopes=slopes):
+            key = z.tobytes()
+            if key not in slopes:
+                slopes.clear()
+                f0 = rows_at(z)
+                M = np.empty((len(f0), len(z)))
+                for i in range(len(z)):
+                    step = h if z[i] + h <= zhi[i] else -h
+                    zz = z.copy()
+                    zz[i] += step
+                    M[:, i] = (full(zz, beta) - f0) / step
+                slopes[key] = M
+            return slopes[key]
+
+        try:
+            res = minimize(lambda z: rows_at(z)[0], z, jac=lambda z: slopes_at(z)[0], method="SLSQP",
+                           bounds=list(zip(zlo, zhi)),
+                           constraints=[{"type": "ineq", "fun": lambda z: rows_at(z)[1:], "jac": lambda z: slopes_at(z)[1:]}],
+                           options={"maxiter": int(maxiter), "ftol": 1e-7})
+        except Exception as e:                                   # never lose a finished DE result to the refinement
+            print(f"  (smooth refinement stopped early: {e})")
+            break
+        # go on from the best valid design; without one yet, from where the climb ended
+        z = best["x"] / unit if best["fun"] < PEN["baseline"] / 2.0 else np.clip(res.x, zlo, zhi)
+    return best["x"], best["fun"]
+
+
 def total_violation(analysis):
     """One number for 'how badly does this design break the rules' (used to keep the least-bad design)."""
     return (
@@ -3214,6 +3713,10 @@ def counting_checks(n):
         errors.append(f"Hovering at every angle needs at least 7 independent push directions; this drone has "
                       f"{directions} ({n_rev} reversible + {n - n_rev} one-way rotors). Add rotors, make some "
                       f"reversible, or lower hover_check.attitude_cap_deg.")
+    if battery_mass(CFG) > 0 and float(CFG["hub"]["mass"]) == float(DEFAULT_CONFIG["hub"]["mass"]):
+        warnings.append(f"the battery adds {battery_mass(CFG):.3f} kg on top of hub.mass, which is still the default "
+                        f"{DEFAULT_CONFIG['hub']['mass']:g} kg that already has a battery in it. Set hub.mass to the frame and "
+                        "electronics WITHOUT the battery, or the battery counts twice.")
     if n == 6:
         warnings.append("With exactly 6 rotors there is no spare thrust split, so margins tend to be small.")
     weight_guess = (BOX_MASS_TOTAL + float(np.sum(tab.m_rotor))) * GRAVITY * WEIGHT_MARGIN
@@ -3309,7 +3812,7 @@ def _box_mesh(go, centre, half, color, name, opacity=0.25):
     )
 
 
-def plot_configuration(r, u, spin, score, filepath):
+def plot_configuration(r, u, spin, analysis, filepath):
     try:
         import plotly.graph_objects as go
     except ImportError:
@@ -3341,7 +3844,7 @@ def plot_configuration(r, u, spin, score, filepath):
     ring = np.linspace(0.0, 2.0 * np.pi, 49)
 
     for i in range(local_N):
-        is_cw = spin[i] > 0
+        is_cw = turn_name(spin[i]) == "CW"
         color = 'blue' if is_cw else 'red'
         name = 'CW Rotor' if is_cw else 'CCW Rotor'
 
@@ -3409,7 +3912,9 @@ def plot_configuration(r, u, spin, score, filepath):
     title_spin = ",".join(["+1" if s > 0 else "-1" for s in spin])
 
     fig.update_layout(
-        title=f"Spin Pattern: [{title_spin}]<br>Wrench Score (sigma_min_W): {score:.4f}",
+        title=f"Spin Pattern: [{title_spin}]<br>"
+              f"Goal {GOAL}: {analysis['goal_value']:.4f}, net score {analysis['net_score']:.4f}"
+              + ("" if analysis["is_feasible"] else " (BREAKS A RULE)"),
         scene=dict(
             xaxis_title='X [m]',
             yaxis_title='Y [m]',
@@ -3446,6 +3951,22 @@ def attitude_text():
     return f"every attitude within {np.rad2deg(ATT_CAP):.0f} deg of upright"
 
 
+def broken_rules(a):
+    """The must-haves a design misses, in words."""
+    tol = CONSTRAINT_TOLERANCE
+    return [text for bad, text in (
+        (a["overlap_penalty"] > tol, "parts too close together"),
+        (a["com_penalty"] > tol, "centre of mass too far off"),
+        (a["rank_violation"] > tol, "kappa above control.kappa_max"),
+        (not a["hover_ok"], "hover job not met"),
+        (a["rotor_hit_violation"] > tol, "a wake blows too hard on a rotor"),
+        (a["nf_violation"] > 1e-9, "a part sits right in a wake"),
+        (a["failure_shortfall"] > 1e-9, "motor-failure job not met"),
+        (a["tip_violation"] > tol, "too big (requirements.max_tip_radius)"),
+        (a["flight_shortfall"] > 1e-9, "flight time below requirements.min_flight_time_min"),
+        (a["arm_shortfall"] > 1e-9, "arm bending frequency too low")) if bad]
+
+
 def validate_and_report(res_x, spin, f=None):
     analysis = analyze_configuration(res_x, spin, detail=True)
     r, u = get_vectors(res_x)
@@ -3476,6 +3997,11 @@ def validate_and_report(res_x, spin, f=None):
     output(f"Combined Wrench Singular Values: {np.round(analysis['s_W'], 4)}")
     output(f"Condition number kappa(W):       {analysis['kappa']:.2f} (Limit <= {KAPPA_MAX:g})")
     output(f"Composite Optimization Score:    {analysis['composite_score']:.4f}")
+    if GOAL == "balance":
+        top = np.sqrt(np.sum(tab.auth_rel ** 2) / 3.0) / analysis["total_mass"] if tab.weighted \
+            else np.sqrt(len(spin) / 3.0) / analysis["total_mass"]
+        output(f"  Weakest direction {analysis['sigma_min_W']:.4f} = {100.0 * analysis['sigma_min_W'] / top:.1f}% of the most "
+               f"any layout with this mass can have ({top:.4f})")
     output(
         f"Aero Wake Penalties -> Hardware: {analysis['aero_hw_penalty']:.4f}, "
         f"Stream-vs-Stream: {analysis['aero_stream_penalty']:.4f}, "
@@ -3504,8 +4030,20 @@ def validate_and_report(res_x, spin, f=None):
     output(
         f"Hover in {attitude_text()} while keeping {reserve} (exact): "
         f"weakest-direction force {analysis['hover_min_force']:.2f} N = {analysis['hover_min_force'] / weight:.3f} x weight; "
-        f"safety factor {analysis['hover_safety_factor']:.3f} (>= 1 needed)"
+        f"safety factor {analysis['hover_safety_factor']:.3f} (>= 1 needed"
+        + (f", includes the {WEIGHT_MARGIN:g} x weight margin)" if WEIGHT_MARGIN != 1.0 else ")")
     )
+    if analysis["thrust_needed"] is not None and np.isfinite(analysis["thrust_needed"]):
+        need_t = analysis["thrust_needed"]
+        output(f"  Motor strength: that job at the real weight needs {100.0 * need_t:.0f}% of the max thrust in the config"
+               + (f", so it still works with motors up to {100.0 * (1.0 - need_t):.0f}% weaker (warm motors, low battery, optimistic data)"
+                  if need_t <= 1.0 else ": MORE than these motors have"))
+    if analysis["simple_split"] is not None:
+        sp = analysis["simple_split"]
+        output(f"  With the plain least-squares mixer table alone (no re-sharing of thrust near a limit): weakest-direction "
+               f"force {sp['min_force']:.2f} N = {sp['min_force'] / weight:.3f} x weight, safety factor "
+               f"{sp['safety_factor']:.3f} at the real weight" + ("" if sp["safety_factor"] >= 1.0 else
+               ". Below 1: the flight controller must re-share thrust between the rotors to do the full job"))
     if analysis["hover_min_weight"] > 0:
         light = weight * MIN_WEIGHT_FACTOR
         output(f"  One-way motors: the drone must weigh at least {analysis['hover_min_weight']:.2f} N "
@@ -3552,6 +4090,9 @@ def validate_and_report(res_x, spin, f=None):
                     output(f"  rotor {row['rotor']} ({row['type']}): {row['thrust_N']:.2f} N = throttle "
                            f"{row['throttle']:.2f}, {row['rpm']:.0f} rpm, {row['current_A']:.1f} A"
                            + (f" of {row['current_limit_A']:.0f} A" if row["current_limit_A"] else ""))
+                elif row["thrust_N"] < 0.0 and ROTOR_TYPES[row["type"]]["derived"] is not None:
+                    output(f"  rotor {row['rotor']} ({row['type']}): {row['thrust_N']:.2f} N in reverse "
+                           "(no propeller data in that direction)")
             if hov["battery_current_A"] is not None:
                 output(f"  Battery while hovering upright: {hov['battery_current_A']:.1f} A"
                        + (f", {hov['c_rate']:.1f} C per cell" if hov["c_rate"] is not None else ""))
@@ -3566,7 +4107,7 @@ def validate_and_report(res_x, spin, f=None):
         output(f"Farthest prop tip {analysis['max_tip_radius']:.4f} m (required <= {REQ_TIP:g} m)")
     if analysis["arm_frequency_hz"] is not None:
         hz = analysis["arm_frequency_hz"]
-        output(f"Arms (tube clamped at the hub radius, rotor as tip mass): lowest bending frequency {np.min(hz):.0f} Hz "
+        output(f"Arms (tube clamped at the hub surface, rotor as tip mass): lowest bending frequency {np.min(hz):.0f} Hz "
                f"(rotor {int(np.argmin(hz)) + 1}); at full thrust a tip moves up to {np.max(analysis['arm_deflection_m']) * 1000:.2f} mm "
                f"and its thrust axis tilts up to {np.rad2deg(np.max(analysis['arm_tilt_rad'])):.2f} deg"
                + (f" (required >= {REQ_ARM_HZ:g} Hz)" if REQ_ARM_HZ > 0 else ""))
@@ -3577,7 +4118,13 @@ def validate_and_report(res_x, spin, f=None):
     if not tab.uniform or np.ptp(tab.time_constant) > 0:
         output(f"Thrust response times per rotor [ms]: {np.round(tab.time_constant * 1000).astype(int).tolist()} "
                f"(static model: slow rotors should carry weight, fast ones should steer)")
-    output(f"Hardware & Hover Feasibility: {analysis['is_feasible']}")
+    tilts = np.arccos(np.clip(u[2], -1.0, 1.0))
+    tilt_ok = bool(np.all(tilts <= tab.tilt_hi + 1e-5) and np.all(tilts >= tab.tilt_lo - 1e-5))
+    reasons = broken_rules(analysis) + ([] if bounds_ok else ["a rotor is outside geometry.radius_min / radius_max"]) \
+        + ([] if tilt_ok else ["a thrust axis is outside geometry.tilt_range_deg"])
+    analysis["is_feasible"] = bool(analysis["is_feasible"] and bounds_ok and tilt_ok)
+    output(f"Hardware & Hover Feasibility: {analysis['is_feasible']}"
+           + (f" -> broken: {'; '.join(reasons)}" if reasons else ""))
     output("------------------------------\n")
     return analysis
 
@@ -3595,7 +4142,7 @@ def rotor_rows(res_x, spin):
         rows.append({
             "rotor": i + 1,
             "type": tab.names[i],
-            "spin": "CW" if spin[i] > 0 else "CCW",
+            "spin": turn_name(spin[i]),
             "x_m": float(r[0, i]), "y_m": float(r[1, i]), "z_m": float(r[2, i]),
             "axis_x": float(u[0, i]), "axis_y": float(u[1, i]), "axis_z": float(u[2, i]),
             "motor_x_m": float(p_motor[0, i]), "motor_y_m": float(p_motor[1, i]), "motor_z_m": float(p_motor[2, i]),
@@ -3636,19 +4183,23 @@ def _wrap_if_safe(x, fun, spin):
 
 
 def _polish_worker(task):
-    """Local refinement of one DE result (COBYLA or Powell); also the entry point for parallel refinement."""
-    x0, fun0, spin, bounds, mode, powell_maxiter, powell_ftol, cobyla_maxiter = task
+    """Local refinement of one DE result; also the entry point for parallel refinement."""
+    x0, fun0, spin, bounds, mode, settings = task
     x_best, fun_best = np.copy(x0), float(fun0)
     before = float(objective_function(x0, spin))
-    if mode == "cobyla":
-        px, pfun = cobyla_polish(x0, spin, bounds, maxiter=cobyla_maxiter)
-    else:
-        polished = minimize(objective_function, x0, args=(spin,), method='Powell', bounds=bounds,
-                            options={'maxiter': powell_maxiter, 'ftol': powell_ftol})
-        px, pfun = polished.x, float(polished.fun)
-    if pfun < fun_best:
-        x_best, fun_best = np.copy(px), float(pfun)
-    print(f"  Refinement ({mode}) changed the score from {-before:.4f} to {-min(fun_best, before):.4f}")
+    steps = {"both": ("smooth", "cobyla")}.get(mode, (mode,))
+    for step in steps:                       # each step goes on from the best design so far
+        if step == "smooth":
+            px, pfun = smooth_polish(x_best, spin, bounds, maxiter=settings["smooth_maxiter"])
+        elif step == "cobyla":
+            px, pfun = cobyla_polish(x_best, spin, bounds, maxiter=settings["cobyla_maxiter"])
+        else:
+            polished = minimize(objective_function, x_best, args=(spin,), method='Powell', bounds=bounds,
+                                options={'maxiter': settings["powell_maxiter"], 'ftol': settings["powell_ftol"]})
+            px, pfun = polished.x, float(polished.fun)
+        if pfun < fun_best:
+            x_best, fun_best = np.copy(px), float(pfun)
+    print(f"  Refinement ({' then '.join(steps)}) changed the score from {-before:.4f} to {-min(fun_best, before):.4f}")
     return _wrap_if_safe(x_best, fun_best, spin)
 
 
@@ -3672,6 +4223,25 @@ def _print_run_summary(res, analysis):
             f"MotorOut: {analysis['failure_shortfall']:.3f}, FlightTime: {analysis['flight_shortfall']:.3f}, "
             f"Tip: {analysis['tip_violation']:.4f}, ArmFreq: {analysis['arm_shortfall']:.3f}"
         )
+
+
+def print_run_spread(runs):
+    """How far the independent runs of one spin pattern agree: the only sign that the search has converged."""
+    good = sorted((r["net_score"] for r in runs if r["valid"]), reverse=True)
+    print(f"\nRuns that ended with a valid design: {len(good)} of {len(runs)}")
+    if not good:
+        return
+    print("  Net scores, best first: " + ", ".join(f"{v:.4f}" for v in good))
+    if len(good) == 1:
+        print("  One run says nothing about how good this is: use several (search.runs, without --fast) before you trust it.")
+        return
+    second = good[min(2, len(good) - 1)]
+    gap = (good[0] - second) / max(abs(good[0]), 1e-12)
+    if gap > 0.02:
+        print(f"  WARNING: the best runs differ by {100.0 * gap:.1f}%, so a better design probably exists: "
+              "use more runs or more generations (search.runs, search.maxiter).")
+    else:
+        print(f"  The best runs agree within {100.0 * gap:.1f}%.")
 
 
 def preflight_seed_check(spin):
@@ -3707,10 +4277,49 @@ CURATED_8 = [
 ]
 
 
+def mirror_matters():
+    """
+    Flipping every propeller's direction gives the mirror image of a design.  That is the same problem again when the
+    hub sits in the middle and nothing else has a place of its own.
+    """
+    return bool(len(BOX_NAMES) > 1 or GOAL == "contact_force" or np.any(BOX_C[0] != 0.0) or np.any(COM_TARGET != 0.0)
+                or np.any(PAYLOAD_POS != 0.0) or np.count_nonzero(UP_AXIS) > 1)
+
+
+def identical_rotor_spins(n):
+    """
+    Version 3.6: with identical rotors the search may put any rotor anywhere, so two patterns with the same number of
+    CCW rotors are the SAME problem with the rotors renumbered (70 balanced patterns of 8 rotors = one problem).  Only
+    the count matters: half and half first, then one and two more of one kind.
+    """
+    counts = []
+    for extra in range(3):
+        for c in ((n + 1) // 2 + extra, n // 2 - extra):
+            if 0 < c < n and c not in counts and (c >= n / 2.0 or mirror_matters()):
+                counts.append(c)
+    out = []
+    for c in counts:
+        spin = np.array([1.0 if i % 2 == 0 else -1.0 for i in range(n)])
+        for i in (range(1, n, 2) if c > int(np.sum(spin > 0)) else range(0, n, 2)):
+            have = int(np.sum(spin > 0))
+            if have == c:
+                break
+            spin[i] = 1.0 if c > have else -1.0
+        out.append(spin)
+    return out
+
+
 def build_spin_list(n, spec, num_spins, test_all):
-    """Spin patterns to optimize: an explicit list from the config, or 'curated' / 'all' balanced patterns."""
+    """Spin patterns to optimize: an explicit list from the config, or 'curated' / 'all' patterns."""
     if isinstance(spec, list):
-        return [parse_spin_pattern(p, n) for p in spec]
+        pats = [parse_spin_pattern(p, n) for p in spec]
+        if rotor_table(n).uniform and len(set(int(np.sum(p > 0)) for p in pats)) < len(pats):
+            print("NOTE: all rotors are the same, so patterns with the same number of CCW rotors are one and the same "
+                  "problem; score differences between them are run-to-run scatter.")
+        return pats
+    if rotor_table(n).uniform:
+        combs = identical_rotor_spins(n)
+        return combs if test_all else combs[:max(1, min(num_spins, len(combs)))]
     all_combs = []
     for pos_indices in combinations(range(n), n // 2):
         spin = np.full(n, -1.0)
@@ -3766,7 +4375,9 @@ def result_record(result, is_best, analysis):
     return {
         "is_overall_best": bool(is_best),
         "feasible": bool(analysis["is_feasible"]),
+        "program_version": VERSION,
         "spin": spin.tolist(),
+        "spin_note": f"+1 = CCW, -1 = CW; {TURN_NOTE}",
         "wrench_score": float(analysis["sigma_min_W"]),
         "composite_score": float(analysis["composite_score"]),
         "goal": GOAL,
@@ -3782,6 +4393,10 @@ def result_record(result, is_best, analysis):
         "kappa": float(analysis["kappa"]),
         "hover_min_force_N": float(analysis["hover_min_force"]),
         "hover_safety_factor": float(analysis["hover_safety_factor"]),
+        "weight_margin": WEIGHT_MARGIN,
+        "motor_strength_needed": analysis["thrust_needed"],       # share of the max thrust that the job at the real weight needs
+        "simple_split_safety_factor": None if analysis["simple_split"] is None else analysis["simple_split"]["safety_factor"],
+        "simple_split_min_force_N": None if analysis["simple_split"] is None else analysis["simple_split"]["min_force"],
         "hover_check": HOVER_METHOD,
         "attitude_cap_deg": float(np.rad2deg(ATT_CAP)),
         "max_tip_radius_m": float(analysis["max_tip_radius"]),
@@ -3793,6 +4408,8 @@ def result_record(result, is_best, analysis):
         "hover_power_W": None if pw is None else {k: pw[k] for k in ("upright", "mean", "best", "worst")},
         "hover_time_min": None if pw is None else pw["flight_time_min"],
         "upright_hover_thrusts_N": None if pw is None else np.asarray(pw["upright_thrusts"]).tolist(),
+        "hover_directions": None if pw is None else [np.asarray(d).tolist() for d in hover_attitudes()],
+        "hover_thrusts_N": None if pw is None else [np.asarray(T).tolist() for T in pw["thrusts"]],
         "upright_hover_operating_points": (None if pw is None else
                                            hover_operating_points(rotor_table(len(spin)), pw["upright_thrusts"])),
         "one_motor_out_safety_factors": None if mf is None else [float(v) for v in mf["safety_factors"]],
@@ -3813,7 +4430,7 @@ def write_mount_table(path, records):
     rows = []
     for k, rec in enumerate(records):
         for row in rec["rotors"]:
-            rows.append({"design": k + 1, "is_overall_best": rec["is_overall_best"], **row})
+            rows.append({"design": k + 1, "valid": rec["feasible"], "is_overall_best": rec["is_overall_best"], **row})
     if not rows:
         return
     with open(path, "w", newline="") as fh:
@@ -3832,12 +4449,12 @@ def write_mixer_table(path, records):
     axes = ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
     with open(path, "w", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["design", "is_overall_best", "rotor", "type", "spin", "thrust_min_N", "thrust_max_N"]
+        writer.writerow(["design", "valid", "is_overall_best", "rotor", "type", "spin", "thrust_min_N", "thrust_max_N"]
                         + [f"wrench_{a}_per_N" for a in axes] + [f"thrust_N_per_{a}" for a in axes])
         for k, rec in enumerate(records):
             Gm, Am = np.array(rec["wrench_matrix"]), np.array(rec["allocation_matrix"])
             for i, row in enumerate(rec["rotors"]):
-                writer.writerow([k + 1, rec["is_overall_best"], row["rotor"], row["type"], row["spin"],
+                writer.writerow([k + 1, rec["feasible"], rec["is_overall_best"], row["rotor"], row["type"], row["spin"],
                                  f"{row['thrust_min_N']:.4f}", f"{row['thrust_max_N']:.4f}"]
                                 + [f"{v:.8f}" for v in Gm[:, i]] + [f"{v:.8f}" for v in Am[i, :]])
 
@@ -3865,8 +4482,9 @@ def write_urdf(path, x, spin, name="drone_opt"):
     f = lambda v: f"{float(v):.9g}"
     xyz = lambda v: " ".join(f(c) for c in v)
     L = ['<?xml version="1.0"?>',
-         f'<!-- Generated by opt.py v3.3 from a design with goal {GOAL}. Units: m, kg, s. Body axes as in the optimizer. -->',
+         f'<!-- Generated by opt.py v{VERSION} from a design with goal {GOAL}. Units: m, kg, s. Body axes as in the optimizer. -->',
          '<!-- Rotor joints: z axis = thrust axis. Thrust limits, drag-torque coefficient and spin are listed per rotor. -->',
+         f'<!-- CW / CCW: {TURN_NOTE} (positive rotation about the joint axis = CCW). -->',
          f'<robot name="{name}">',
          '  <material name="frame"><color rgba="0.35 0.35 0.35 1"/></material>',
          '  <material name="payload"><color rgba="0.55 0.35 0.75 1"/></material>',
@@ -3898,12 +4516,12 @@ def write_urdf(path, x, spin, name="drone_opt"):
     L.append('  </link>')
     for i in range(len(spin)):
         roll, pitch, yaw = _rpy_from_z(u[:, i])
-        mat = "cw" if spin[i] > 0 else "ccw"
+        mat = turn_name(spin[i]).lower()
         prop = (f'<origin xyz="0 0 {f(tab.offset_prop[i])}" rpy="0 0 0"/>'
                 f'<geometry><cylinder radius="{f(tab.R_prop[i])}" length="{f(tab.H_prop[i])}"/></geometry>')
         motor = (f'<origin xyz="0 0 {f(-tab.offset_motor[i])}" rpy="0 0 0"/>'
                  f'<geometry><cylinder radius="{f(tab.R_motor[i])}" length="{f(tab.H_motor[i])}"/></geometry>')
-        L += [f'  <!-- rotor {i + 1} ({tab.names[i]}): spin {"CW" if spin[i] > 0 else "CCW"}, thrust {f(tab.t_lo[i])} to {f(tab.t_fwd[i])} N, '
+        L += [f'  <!-- rotor {i + 1} ({tab.names[i]}): spin {turn_name(spin[i])}, thrust {f(tab.t_lo[i])} to {f(tab.t_fwd[i])} N, '
               f'drag torque {f(tab.c_tau[i])} N*m per N, time constant {f(tab.time_constant[i])} s -->',
               f'  <link name="rotor_{i + 1}">',
               '    <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="1e-05"/>'
@@ -3924,6 +4542,20 @@ def write_urdf(path, x, spin, name="drone_opt"):
         fh.write("\n".join(L) + "\n")
 
 
+def keep_previous(path):
+    """Renames an existing results file to <name>_<date-time>.json, so a new run does not wipe out an old best design."""
+    if not os.path.isfile(path):
+        return None
+    root, ext = os.path.splitext(path)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(os.path.getmtime(path)))
+    new, k = f"{root}_{stamp}{ext}", 1
+    while os.path.exists(new):
+        k += 1
+        new = f"{root}_{stamp}_{k}{ext}"
+    os.replace(path, new)
+    return new
+
+
 def evaluate_saved(path, do_plot=False):
     """Re-scores the designs of an earlier results file with the current config (no search)."""
     with open(path, "r", encoding="utf-8") as fh:
@@ -3939,22 +4571,37 @@ def evaluate_saved(path, do_plot=False):
         print(f"\n=== Saved design {k + 1}/{len(saved)}: spin {spin} ===")
         print_rotor_table(len(spin))
         fin = validate_and_report(x, spin)
-        records.append(result_record({"res": SimpleNamespace(x=x), "spin": spin}, k == 0, fin))
+        records.append(result_record({"res": SimpleNamespace(x=x), "spin": spin}, False, fin))
         if do_plot:
             r, u = get_vectors(x)
             spin_str = "_".join(["1" if s > 0 else "0" for s in spin])
             filepath = f"{prefix}_eval_{k + 1}_spin_{spin_str}.html"
-            plot_configuration(r, u, spin, fin["sigma_min_W"], filepath)
+            plot_configuration(r, u, spin, fin, filepath)
             print(f"Saved interactive 3D plot to {filepath}")
+    # the best design under the CURRENT settings: valid first, then the net score (up to 3.5: simply the first one)
+    valid = [rec for rec in records if rec["feasible"]]
+    if valid:
+        best = max(valid, key=lambda rec: rec["net_score"])
+        best["is_overall_best"] = True
+        print(f"Best valid design: {records.index(best) + 1} (net score {best['net_score']:.4f})")
+    else:
+        print("None of the saved designs is valid under the current settings.")
     # version 3.4: the re-scored numbers as JSON too (the parts finder reads them)
     with open(f"{prefix}_eval_results.json", "w") as jf:
         json.dump(records, jf, indent=4)
     print(f"Saved the re-scored designs to {prefix}_eval_results.json")
+    if records and bool(CFG["output"]["mount_table"]):
+        write_mount_table(f"{prefix}_eval_mounts.csv", records)
+        print(f"Saved the rotor mount table to {prefix}_eval_mounts.csv")
+    if records and bool(CFG["output"]["mixer_table"]):
+        write_mixer_table(f"{prefix}_eval_mixer.csv", records)
+        print(f"Saved the mixer table to {prefix}_eval_mixer.csv")
 
 
 if __name__ == "__main__":
     S = CFG["search"]
     parser = argparse.ArgumentParser(
+        allow_abbrev=False,        # "--conf x" would be taken for --config here but not by the config loader
         description="Multirotor layout optimizer (omnidirectional or upright, identical or mixed rotors). "
                     "All settings come from the config file (see drone_config.yaml); the flags below override it for one run.")
     parser.add_argument('--config', type=str, default=None, help='YAML/JSON config file (default: ./drone_config.yaml if it exists)')
@@ -3966,11 +4613,11 @@ if __name__ == "__main__":
     parser.add_argument('--seed', type=int, default=None, help=f"Random seed for repeatable runs (config: {S['seed']})")
     parser.add_argument('--N', type=int, default=None, help=f"Number of rotors (config: {N}); only without a rotor layout")
     parser.add_argument('--spin-pattern', type=str, default=None, help='One spin pattern, e.g. ++++---- or 1,1,1,1,-1,-1,-1,-1. Overrides N.')
-    parser.add_argument('--test-all-spins', action='store_true', help='Test all balanced spin combinations.')
+    parser.add_argument('--test-all-spins', action='store_true', help='Test every spin pattern on the list (identical rotors: every pattern that is really different).')
     parser.add_argument('--num-spins', type=int, default=None, help=f"How many spin patterns to test (config: {CFG['rotors']['num_spins']})")
     parser.add_argument('--plot', action='store_true', help='Save 3D plots of the final configurations.')
     parser.add_argument('--no-polish', action='store_true', help='Skip the local refinement after DE.')
-    parser.add_argument('--polish', choices=('cobyla', 'powell', 'none'), default=None,
+    parser.add_argument('--polish', choices=POLISH_MODES + ('none',), default=None,
                         help=f"Local refinement after DE (config: {S['polish']})")
     parser.add_argument('--evaluate', type=str, default=None, metavar='RESULTS.json',
                         help='Do not search: re-score the designs saved in a results file with the current config.')
@@ -3994,9 +4641,17 @@ if __name__ == "__main__":
     if args.polish is not None:
         polish_mode = None if args.polish == "none" else args.polish
     do_polish = polish_mode is not None
-    powell_maxiter = int(S["powell_maxiter"])
-    cobyla_maxiter = int(S["cobyla_maxiter"])
-    base_seed = args.seed if args.seed is not None else (None if S["seed"] is None else int(S["seed"]))
+    polish_settings = {k: int(S[k]) for k in ("smooth_maxiter", "cobyla_maxiter", "powell_maxiter")}
+    polish_settings["powell_ftol"] = float(S["powell_ftol"])
+    # version 3.6: a run without a seed gets a random one, which is printed and saved, so every result can be repeated
+    base_seed = args.seed if args.seed is not None else S["seed"]
+    base_seed = int(np.random.SeedSequence().generate_state(1)[0] % 10 ** 6) if base_seed is None else int(base_seed)
+    for name, val, low in (("--maxiter", maxiter, 1), ("--popsize", popsize, 2), ("--num-spins", num_spins, 1),
+                           ("--runs", 1 if args.runs is None else args.runs, 1), ("--seed", base_seed, 0)):
+        if val < low:
+            raise SystemExit(f"{name} must be at least {low}")
+    if workers != -1 and workers < 1:
+        raise SystemExit("--workers must be -1 (all cores) or at least 1")
 
     if args.spin_pattern:
         spin0 = parse_spin_pattern(args.spin_pattern)
@@ -4027,8 +4682,8 @@ if __name__ == "__main__":
         num_runs = 1
         maxiter = min(maxiter, 100)
         popsize = min(popsize, 15)
-        powell_maxiter = min(powell_maxiter, 300)
-        cobyla_maxiter = min(cobyla_maxiter, 1500)
+        polish_settings["powell_maxiter"] = min(polish_settings["powell_maxiter"], 300)
+        polish_settings["cobyla_maxiter"] = min(polish_settings["cobyla_maxiter"], 1500)
     else:
         num_runs = args.runs if args.runs is not None else int(S["runs"])
 
@@ -4036,6 +4691,7 @@ if __name__ == "__main__":
           f"torque reserve: {TORQUE_RESERVE.tolist()} N*m ({TORQUE_MODE})"
           + (f" | side-force reserve: {SIDE_RESERVE:g} N" if SIDE_RESERVE > 0 else "")
           + (" | must survive one motor failure" if REQ_FAIL else ""))
+    print(f"Random seed: {base_seed} (use --seed {base_seed} with the same settings to repeat this search)")
     print_rotor_table(N)
     errors, warnings = counting_checks(N)
     for wmsg in warnings:
@@ -4065,6 +4721,7 @@ if __name__ == "__main__":
     overall_best_res = None
 
     results_per_spin = []
+    run_scores = []            # one record per run, saved with the results
     start_time = time.time()
 
     spin = None
@@ -4115,6 +4772,10 @@ if __name__ == "__main__":
                         least_bad_score = analysis['sigma_min_W']
                         least_bad_composite = analysis['composite_score']
 
+            def note_run(i, analysis):
+                run_scores.append(dict(spin_number=c_idx + 1, run=i + 1, seed=base_seed + 1000 * c_idx + i,
+                                       net_score=float(analysis["net_score"]), valid=bool(analysis["is_feasible"])))
+
             for i in range(num_runs):
                 print(f"--- Optimization Run {i+1} / {num_runs} ---")
                 LIVE_BEST_X = None
@@ -4122,7 +4783,7 @@ if __name__ == "__main__":
                 def solve_wrapper():
                     dim = N * 5
                     num_pop = popsize * dim
-                    rng = np.random.default_rng(None if base_seed is None else base_seed + 1000 * c_idx + i)
+                    rng = np.random.default_rng(base_seed + 1000 * c_idx + i)
 
                     sampler = qmc.LatinHypercube(d=dim, seed=rng)
                     sample = sampler.random(n=num_pop)
@@ -4144,6 +4805,7 @@ if __name__ == "__main__":
 
                     # Build a fresh pool of strictly feasible random seeds per run
                     seeds = []
+                    failed = []             # (score, layout) of the tries that break a rule
                     attempts = 0
                     while len(seeds) < int(S["seeds_per_run"]) and attempts < int(S["seed_attempts"]):
                         attempts += 1
@@ -4157,11 +4819,17 @@ if __name__ == "__main__":
                         candidate = seed_guess(spin, *random_seed_config(), twist=twist, order=order, style=style)
                         if analyze_configuration(candidate, spin)["is_feasible"]:
                             seeds.append(candidate)
+                        elif not seeds:
+                            failed.append((float(objective_function(candidate, spin)), candidate))
 
-                    # Fallback to SEED_CONFIGS only if random sampling didn't find enough
+                    # No valid layout among them: start from the ones that miss the rules by the least (version 3.6;
+                    # up to 3.5 only from the few fixed seed layouts, whatever they missed)
                     if not seeds:
-                        print("  (no feasible random seed found; starting from the fixed seed layouts)")
-                        seeds = [seed_guess(spin, pm, td, sw) for pm, td, sw in SEED_CONFIGS]
+                        fixed = [seed_guess(spin, pm, td, sw) for pm, td, sw in SEED_CONFIGS]
+                        failed += [(float(objective_function(g, spin)), g) for g in fixed]
+                        failed.sort(key=lambda item: item[0])
+                        seeds = [g for _, g in failed[:int(S["seeds_per_run"])]]
+                        print(f"  (no valid starting layout in {attempts} tries; starting from the {len(seeds)} that miss the rules by the least)")
                     else:
                         print(f"  ({len(seeds)} feasible starting layouts found in {attempts} tries)")
 
@@ -4189,11 +4857,9 @@ if __name__ == "__main__":
                         callback=de_callback,
                         disp=True,
                         polish=False,
-                        updating='deferred' if pool is not None else 'immediate',
+                        updating='deferred',        # same search, same result, whatever the number of workers
                         workers=pool.map if pool is not None else 1
                     )
-                    if base_seed is None:
-                        return differential_evolution(objective_function, bounds, **de_kwargs)
                     try:
                         return differential_evolution(objective_function, bounds, rng=rng, **de_kwargs)
                     except TypeError:   # older SciPy calls it 'seed'
@@ -4210,20 +4876,18 @@ if __name__ == "__main__":
                     if do_polish:
                         print(f"  Running local {polish_mode} refinement...")
                         res.x, res.fun = _polish_worker(
-                            (res.x, float(res.fun), spin, bounds, polish_mode, powell_maxiter,
-                             float(S["powell_ftol"]), cobyla_maxiter)
-                        )
+                            (res.x, float(res.fun), spin, bounds, polish_mode, polish_settings))
                     else:
                         res.x, res.fun = _wrap_if_safe(res.x, float(res.fun), spin)
                     analysis = analyze_configuration(res.x, spin)
                     _print_run_summary(res, analysis)
                     record_candidate(res, analysis)
+                    note_run(i, analysis)
 
             if parallel_polish and de_results:
                 LIVE_BEST_X = None
                 print(f"\n--- Running {len(de_results)} local {polish_mode} refinement passes in parallel ---")
-                tasks = [(r.x, float(r.fun), spin, bounds, polish_mode, powell_maxiter, float(S["powell_ftol"]),
-                          cobyla_maxiter) for r in de_results]
+                tasks = [(r.x, float(r.fun), spin, bounds, polish_mode, polish_settings) for r in de_results]
                 for i, (px, pfun) in enumerate(pool.imap(_polish_worker, tasks)):
                     de_results[i].x = px
                     de_results[i].fun = pfun
@@ -4231,6 +4895,8 @@ if __name__ == "__main__":
                     print(f"--- Polished Run {i+1} / {len(de_results)} ---")
                     _print_run_summary(de_results[i], analysis)
                     record_candidate(de_results[i], analysis)
+                    note_run(i, analysis)
+            print_run_spread([r for r in run_scores if r["spin_number"] == c_idx + 1])
 
             if spin_best_res is not None:
                 results_per_spin.append({
@@ -4337,7 +5003,7 @@ if __name__ == "__main__":
                 if do_plot:
                     spin_str = "_".join(["1" if s > 0 else "0" for s in result['spin']])
                     filepath = f"{prefix}_spin_{spin_str}.html"
-                    plot_configuration(r, u, result['spin'], result['score'], filepath)
+                    plot_configuration(r, u, result['spin'], fin, filepath)
                     print(f"Saved interactive 3D plot to {filepath}")
         else:
             msg = "\nNo valid configuration found that strictly satisfied all physical constraints."
@@ -4349,6 +5015,10 @@ if __name__ == "__main__":
             json.dump(PROPULSION, pf, indent=2)
         print(f"Saved the PyThrust motor, propeller and battery numbers to {prefix}_propulsion.json")
     if json_results:
+        json_results[0]["all_runs"] = run_scores
+        old = keep_previous(f'{prefix}_results.json')
+        if old:
+            print(f"Kept the results of the previous run as {old}")
         with open(f'{prefix}_results.json', 'w') as jf:
             json.dump(json_results, jf, indent=4)
         if bool(CFG["output"]["mount_table"]):
@@ -4364,6 +5034,13 @@ if __name__ == "__main__":
     # Record exactly which settings produced these results
     used = copy.deepcopy(CFG)
     used["rotors"]["count"] = int(N)
+    # version 3.6: with the values of the command line, not only those of the file
+    used["rotors"]["num_spins"] = int(num_spins)
+    if args.spin_pattern:
+        used["rotors"]["spin_patterns"] = ["".join("+" if v > 0 else "-" for v in combs[0])]
+    used["search"].update(maxiter=int(maxiter), popsize=int(popsize), runs=int(num_runs), workers=int(workers),
+                          seed=int(base_seed), polish=polish_mode or False, **polish_settings)
+    used["output"]["plot"] = do_plot
     try:
         import yaml
         with open(f'{prefix}_config_used.yaml', 'w') as cf:

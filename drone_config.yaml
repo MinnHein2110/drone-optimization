@@ -1,16 +1,16 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.5)
+#  drone_config.yaml  -  settings for opt.py (version 3.6)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)
 #         python opt.py --config my_drone.yaml --evaluate drone_opt_results.json
 #                                               (no search: re-score saved designs)
 #
-#  Units: metres, kilograms, newtons, N*m.  These values are the original ones
-#  used for the 8-rotor poster design.  To score designs exactly as version 3.0
-#  did, add the settings in tests/legacy_v30.yaml.  To try a different drone, copy this file, change
-#  what you need (you can delete every line you don't change), and run with
-#  --config.  A misspelled setting stops the run with a list of valid names.
+#  Units: metres, kilograms, newtons, N*m.  The drone is the 8-rotor poster design; since version 3.6 it
+#  must keep 30% spare thrust (hover_check.weight_margin 1.3; the poster used 1.0).  To score designs with
+#  the settings of version 3.5 or 3.0, add tests/legacy_v35.yaml or tests/legacy_v30.yaml.  To try a
+#  different drone, copy this file, change what you need (you can delete every line you don't change),
+#  and run with --config.  A misspelled setting stops the run with a list of valid names.
 #
 #  New in version 3 (ready-made examples are in the examples/ folder):
 #    goal            what to maximize (balance, margin, payload, ...)
@@ -48,6 +48,13 @@
 #                          your own tables, UIUC tests and APC's files (prop_source, prop_strict, prop_data_dir)
 #    battery.pack          the battery by its label ("6S 5000mAh 50C 750g"); battery.cell_resistance
 #    motor resistance and no-load current may be left out (estimated from motor_max_current)
+#
+#  New in version 3.6 (fixes; some old designs score differently or are no longer valid, see CHANGELOG.md):
+#    hover_check.weight_margin 1.3    spare thrust in the default job
+#    search.polish: both              a better final refinement (smooth, then cobyla)
+#    propulsion.reverse_thrust_ratio  reverse thrust follows the propeller data
+#    propulsion.motor_rated_voltage   for the motor resistance estimate
+#    wake.reference_diameter          wake lengths grow with the main propeller too
 # =============================================================================
 
 goal:
@@ -82,9 +89,11 @@ rotors:
                             #   ("base" = the rotor described by the propeller/motor sections below)
   similarity_scaling: true  # a rotor type with another prop diameter gets its wake lengths and drag-torque
                             # coefficient scaled with the diameter, unless the type gives its own values
-  spin_patterns: curated    # curated = the 8 hand-picked patterns (8 rotors) or alternating +-+- first (other counts)
-                            # all     = every balanced pattern (half CW, half CCW)
-                            # or a list, e.g. ["++++----", "+-+-+-+-"]  (+ = CW, - = CCW)
+  spin_patterns: curated    # Which way each propeller turns: + = CCW, - = CW, seen from the side it pushes towards.
+                            # curated / all = when all rotors are the same, only HOW MANY turn each way matters
+                            #           (rotors can swap places): half and half first, then 5/3, 6/2.
+                            #           Mixed rotors: hand-picked or alternating patterns first / every balanced one
+                            # or a list, e.g. ["++++----", "+-+-+-+-"]
   num_spins: 1              # how many patterns from that list to optimize (ignored for a list)
 
 rotor_types: {}             # extra rotor types.  Each one lists ONLY what differs from the propeller, motor,
@@ -126,7 +135,8 @@ arm:
   wall_thickness: 0.001     # m, tube wall (arm stiffness numbers only)
   youngs_modulus: 70.0e+9   # Pa, tube stiffness: about 70e9 for woven carbon, 120e9+ for unidirectional, 70e9 aluminium
 
-hub:                        # central box: battery + flight electronics
+hub:                        # central box: battery + flight electronics.  With battery.pack / battery.mass below:
+                            # put in mass only what is left WITHOUT the battery (it is added to this)
   size: [0.10, 0.06, 0.08]  # m, x y z
   mass: 1.0                 # kg
   position: [0.0, 0.0, 0.0] # m, centre of the box.  The arms start at the origin, which must stay inside the box
@@ -176,7 +186,9 @@ hover_check:                # C4
                             #   0 = level only
   up_axis: [0, 0, 1]        # body axis that points up when the drone is upright
   gravity: 9.81             # m/s^2
-  weight_margin: 1.0        # 1.2 = must be able to hold 1.2 x its weight in its weakest allowed direction
+  weight_margin: 1.3        # must be able to hold 1.3 x its weight in its weakest allowed direction.  1.0 = nothing
+                            # to spare: motors 10% weaker than planned already fail.  The report says how much
+                            # weaker the motors may be
   min_weight_factor: 1.0    # 0.7 = must also do the job when 30% lighter (payload dropped). Matters only for
                             #       one-way motors, which need weight to be able to throttle down and steer
   torque_reserve: [1.0, 1.0, 1.0]   # N*m about x, y, z that must remain for steering while hovering
@@ -208,7 +220,8 @@ power:                      # hover power and flight time.  Without propulsion d
 propulsion:                 # version 3.4: real parts instead of typed numbers (needs the pythrust folder, included)
                             # With prop or prop_file, these REPLACE for that rotor type: motor.max_thrust_forward,
                             # propeller.drag_torque_coeff, figure_of_merit, motor.efficiency and time_constant.
-                            # max_thrust_reverse and idle_thrust stay typed (PyThrust models forward thrust only).
+                            # A reversible motor (max_thrust_reverse above 0) gets reverse_thrust_ratio x the
+                            # computed forward thrust; idle_thrust stays typed.
                             # A rotor type can have its own: rotor_types.<name>.propulsion
   prop:                     # version 3.5: the propeller's name as printed on it, e.g. "APC 13x6.5E" (maker,
                             # diameter x pitch in inches, type letters).  Found in your own test tables, the UIUC
@@ -233,6 +246,10 @@ propulsion:                 # version 3.4: real parts instead of typed numbers (
   motor_max_current:        # A, continuous limit (empty = none).  Max thrust is held to it
   esc_resistance: 0.0       # ohm, ESC + wires in series with the motor
   esc_max_current:          # A, ESC continuous limit (empty = none)
+  reverse_thrust_ratio: 0.73  # max reverse thrust / max forward thrust of a reversible rotor.  An estimate (there is
+                            # no reverse data for most propellers): measure yours if you can
+  motor_rated_voltage:      # V, the voltage the motor is sold for (6S = 22.2); only for the resistance estimate.
+                            # Empty = the pack's voltage
   rotor_inertia:            # kg m^2 of propeller + motor bell (empty = estimated from the masses); response time
 
 battery:                    # version 3.4: the pack.  Used with propulsion data, or alone for a better flight time
@@ -249,13 +266,17 @@ battery:                    # version 3.4: the pack.  Used with propulsion data,
   mass: 0.0                 # kg added to the hub box (0 = the battery is already counted in hub.mass)
   cell_mass: 0.0            # kg per cell, added to the hub box x series x parallel
   max_thrust_charge: 0.3    # max thrust is worked out with EVERY motor at full throttle and the pack at this state
-                            # of charge (it sags), so the drone can still do its job near the end of a flight
+                            # of charge, or at the end of the flight (1 - power.usable_fraction) if that is lower.
+                            # The pack sags, and must stay above its cutoff voltage
   resistance_factor: 1.0    # ageing: > 1 = a worn pack with more internal resistance
   capacity_factor: 1.0      # ageing: < 1 = a worn pack with less capacity
 
 wake:                       # C5 and the airflow penalty P_aero
   length: 0.25              # m, how far each rotor's air column reaches (reverse side is shorter)
   contraction:              # far-wake radius / prop radius.  Empty = 0.707 (open propeller); 1.0 for a ducted fan
+  reference_diameter: auto  # which propeller the three lengths here belong to: a diameter in m; main = the main prop;
+                            # auto = a length left at its default belongs to the default 5-inch propeller and grows
+                            # with yours, a length you typed is taken as it is.  (Off with similarity_scaling: false)
   strength_scaling: true    # a wake hit counts in proportion to that wake's air speed (all 1 when rotors are identical)
   max_single_hit: 0.10      # h_max: largest allowed single wake hit on a part
   near_field_length: 0.06   # m, nothing may sit in a wake this close to a propeller
@@ -291,16 +312,20 @@ search:
   popsize: 30               # population = popsize x 5N designs
   runs: 10                  # independent runs per spin pattern (keeps the best)
   workers: -1               # CPU cores to use; -1 = all, 1 = no multiprocessing
-  seed:                     # a whole number makes a run repeatable; empty = different every time
+  seed:                     # a whole number makes a run repeatable; empty = different every time (the number that
+                            # was used is printed and saved in <prefix>_config_used.yaml)
   mutation: [0.3, 0.9]
   recombination: 0.5
   seed_fraction: 0.6        # share of the first population built from valid starting layouts
   seeds_per_run: 24
   seed_attempts: 200
-  polish: cobyla            # local refinement after differential evolution:
-                            #   cobyla = follows the edges of the rules (new default, usually clearly better)
+  polish: both              # local refinement after differential evolution:
+                            #   both   = smooth, then cobyla; keeps the best (default since 3.6)
+                            #   smooth = follows the slope of a smoothed score; by far the strongest one
+                            #   cobyla = follows the edges of the rules (default of 3.1 to 3.5)
                             #   powell = the original; can wander off the valid region and is then discarded
                             #   false  = none
+  smooth_maxiter: 40        # steps per stage of the smooth refinement (4 stages, each closer to the real score)
   cobyla_maxiter: 6000      # evaluations per COBYLA pass (two passes: coarse, then fine)
   powell_maxiter: 1500
   powell_ftol: 1.0e-5

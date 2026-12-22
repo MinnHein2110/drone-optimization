@@ -1,4 +1,4 @@
-# Settings that make version 3.1 score designs the way version 3.0 did.
+# Settings that make versions 3.1 to 3.6 score designs the way version 3.0 did.
 # Merge them into a config (tests/run_checks.py --old does this) or copy them into your own file.
 geometry:
   refine_clearance_steps: 0       # 4-axis collision estimate only
@@ -8,5 +8,9 @@ control:
 penalties:
   tolerance_band: 0.0             # using the constraint tolerance is free
   goal_aware_guidance: false      # designs that break a rule are pulled toward balance
+hover_check:
+  weight_margin: 1.0              # no spare thrust (version 3.6 raised the default)
+wake:
+  reference_diameter: main        # wake lengths do not grow with the main propeller (they do since 3.6)
 search:
   polish: powell

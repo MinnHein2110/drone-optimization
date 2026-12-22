@@ -43,7 +43,7 @@ propulsion:
 
 battery:
   pack: "6S4P 16800mAh Li-ion 80A 1680g"   # the label: 24 x 21700 cells, 80 A max, 1.68 kg (goes into the hub box)
-  max_thrust_charge: 0.3              # max thrust is checked with the pack at 30 % charge
+  max_thrust_charge: 0.3              # max thrust: at 30 % charge, or at the end of the flight if that is lower (here 15 %)
 
 arm:
   diameter: 0.016

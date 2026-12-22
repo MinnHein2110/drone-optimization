@@ -78,28 +78,38 @@ def torque_argmax(nM):
     return np.sign(nM[i]) * TR[i] * np.eye(3)[i]
 
 
-def side_dirs(k):
-    """unit vectors that are horizontal for some attitude within CAP: polar angle from UP in [90-CAP, 90+CAP]"""
+def random_side(d):
+    """a random unit vector at a right angle to d: the side force is horizontal when -d is the direction of gravity"""
+    e1, e2 = perp_basis(d)
+    az = rng.random() * 2 * np.pi
+    return np.cos(az) * e1 + np.sin(az) * e2
+
+
+def pair_argmax(V, nF, side):
+    """
+    The attitude d within CAP and the horizontal unit vector s (at a right angle to d) with the largest V.d + side nF.s.
+    Plain search on purpose (a grid that zooms in), so that it shares nothing with the engine's closed form.
+    """
+    if side <= 0:
+        return cap_argmax(V), np.zeros(3)
     e1, e2 = perp_basis(UP)
-    band = min(CAP, np.pi / 2)
-    out = []
-    for _ in range(k):
-        pol = np.pi / 2 + (rng.random() * 2 - 1) * band
-        az = rng.random() * 2 * np.pi
-        out.append(np.cos(pol) * UP + np.sin(pol) * (np.cos(az) * e1 + np.sin(az) * e2))
-    return out
-
-
-def side_argmax(v):
-    nv = np.linalg.norm(v)
-    band = min(CAP, np.pi / 2)
-    if nv < 1e-12:
-        return perp_basis(UP)[0]
-    psi = np.arccos(np.clip(v @ UP / nv, -1, 1))
-    pol = np.clip(psi, np.pi / 2 - band, np.pi / 2 + band)
-    e = v - (v @ UP) * UP
-    e = e / np.linalg.norm(e) if np.linalg.norm(e) > 1e-12 else perp_basis(UP)[0]
-    return np.cos(pol) * UP + np.sin(pol) * e
+    def dirs(th, az):
+        return (np.cos(th)[:, None] * UP + np.sin(th)[:, None] * (np.cos(az)[:, None] * e1 + np.sin(az)[:, None] * e2))
+    def value(D):
+        S = nF - (D @ nF)[:, None] * D
+        return D @ V + side * np.linalg.norm(S, axis=1)
+    c_th, c_az, w_th, w_az = CAP / 2, np.pi, CAP / 2, np.pi
+    for step in range(9):
+        k = (61, 121) if step == 0 else (15, 15)
+        T, A = np.meshgrid(np.clip(np.linspace(c_th - w_th, c_th + w_th, k[0]), 0.0, CAP),
+                           np.linspace(c_az - w_az, c_az + w_az, k[1]), indexing="ij")
+        D = dirs(T.ravel(), A.ravel())
+        i = int(np.argmax(value(D)))
+        c_th, c_az = T.ravel()[i], A.ravel()[i]
+        w_th, w_az = (w_th / 25, w_az / 50) if step == 0 else (w_th / 5, w_az / 5)
+    d = D[i]
+    sd = nF - (nF @ d) * d
+    return d, (sd / np.linalg.norm(sd) if np.linalg.norm(sd) > 1e-12 else perp_basis(d)[0])
 
 
 def job_points(G, mass, normals, payload=0.0, lever=np.zeros(3), side=SIDE, weight_scale=1.0, k=60):
@@ -111,12 +121,12 @@ def job_points(G, mass, normals, payload=0.0, lever=np.zeros(3), side=SIDE, weig
         fixed = np.concatenate((side * sd, tau))
         return np.concatenate((f, m)), fixed
     dirs, tvs = cap_dirs(k), torque_vertices()
-    sds = side_dirs(k) if side > 0 else [np.zeros(3)]
     for d in dirs:
-        pts.append(wrench(d, tvs[rng.integers(len(tvs))], sds[rng.integers(len(sds))]))
+        pts.append(wrench(d, tvs[rng.integers(len(tvs))], random_side(d)))
     for n in normals:
-        V = (mass + payload) * n[:3] + payload * np.cross(n[3:], lever)
-        pts.append(wrench(cap_argmax(V), torque_argmax(n[3:]), side_argmax(n[:3]) if side > 0 else np.zeros(3)))
+        V = ((mass + payload) * n[:3] + payload * np.cross(n[3:], lever)) * G0 * weight_scale
+        d, sd = pair_argmax(V, n[:3], side)
+        pts.append(wrench(d, torque_argmax(n[3:]), sd))
     return pts
 
 
@@ -128,14 +138,14 @@ def light_scales():
 def ray_min(G, mass, normals, pick, k=30):
     """
     Smallest LP ray over test points.  pick(n_or_None, d, sd) -> (fixed wrench without the weight, ray direction);
-    n is a face normal (support point of that face) or None (random point).  Weight along d, side force along sd.
+    n is a face normal (support point of that face) or None (random point).  Weight along d, side force along sd,
+    at a right angle to d.
     """
     best = np.inf
     for sc in light_scales():
         W = mass * G0 * sc
-        pts = [(n, cap_argmax(n[:3]), side_argmax(n[:3]) if SIDE > 0 else np.zeros(3)) for n in normals]
-        sds = side_dirs(k) if SIDE > 0 else [np.zeros(3)]
-        pts += [(None, d, sds[rng.integers(len(sds))]) for d in cap_dirs(k)]
+        pts = [(n, *pair_argmax(W * n[:3], n[:3], SIDE)) for n in normals]
+        pts += [(None, d, random_side(d)) for d in cap_dirs(k)]
         for n, d, sd in pts:
             got = pick(n, d, sd)
             if got is None:
@@ -180,6 +190,7 @@ zero_inside = bool(np.all(LO <= 0))
 err_s = err_r = err_p = err_side = err_fail = err_pow = 0.0
 err_faces = err_newton = err_clear = 0.0
 err_agil = err_contact = err_lever = 0.0
+err_need = err_split = 0
 err_tilt = n_tilt = n_agil = n_contact = 0
 err_minw = n_minw = 0
 optimistic = tight = 0
@@ -189,8 +200,8 @@ for x, spin, a in ds:
     # 1. the job as configured: engine says it fits -> every test wrench must be reachable
     for wf, fixed in job_points(G, mass, normals):
         optimistic += not reachable(G, wf + fixed)
-    if opt.MIN_WEIGHT_FACTOR < 1:      # ... and also at the lightest weight asked for
-        for wf, fixed in job_points(G, mass, normals, weight_scale=opt.MIN_WEIGHT_FACTOR):
+    for sc in light_scales()[1:]:      # ... and also at the lightest weight asked for
+        for wf, fixed in job_points(G, mass, normals, weight_scale=sc):
             optimistic += not reachable(G, wf + fixed)
     mw = a["hover_min_weight"]
     if mw > 1e-6:                      # one-way motors: just above the minimum weight works, just below does not
@@ -206,7 +217,8 @@ for x, spin, a in ds:
         err_s = max(err_s, abs(min(rays) - s) / s)
     # 3. weakest-direction force with the reserves kept: scale only the weight piece
     r = a["hover_min_force"]
-    rays = [ray(G, wf / (mass * G0), fixed) for wf, fixed in job_points(G, mass, normals)]
+    # (with a side force the hardest attitude depends on the weight, so the test points are those of the weight r)
+    rays = [ray(G, wf / r, fixed) for wf, fixed in job_points(G, mass, normals, weight_scale=r / (mass * G0))]
     rays = [v for v in rays if v is not None]
     err_r = max(err_r, abs(min(rays) - r) / r)
     # 4. payload at the configured position (moves the centre of mass)
@@ -218,7 +230,7 @@ for x, spin, a in ds:
     sf = a["side_force_n"]
     if sf > 1e-6:
         # the side force must be available at every weight from the lightest one asked for up to the full weight
-        scales = [1.0] + ([opt.MIN_WEIGHT_FACTOR] if opt.MIN_WEIGHT_FACTOR < 1 else [])
+        scales = light_scales()
         ok_below = all(reachable(G, wf + fixed) for sc in scales
                        for wf, fixed in job_points(G, mass, normals, side=sf * (1 - 1e-4), weight_scale=sc))
         ok_above = all(reachable(G, wf + fixed) for sc in scales
@@ -259,8 +271,7 @@ for x, spin, a in ds:
     fits = []
     for nrm, af in (fs, ff):
         hz = opt.reach(af, tab.t_fwd, tab.t_rev_eff)
-        _, c, _, hr = opt.job_pieces(nrm, TR, MODE, CAP, UP, SIDE)
-        fits.append(opt.fit_job(hz, c, hr, mass * G0))
+        fits.append(opt.fit_job(hz, opt.Job(nrm, TR, MODE, CAP, UP, SIDE), mass * G0))
     for key in ("safety_factor", "min_force"):
         err_faces = max(err_faces, abs(fits[0][key] - fits[1][key]) / max(abs(fits[0][key]), 1e-9))
     # 9. compiled hover-power solver = the original SLSQP route (never worse)
@@ -288,10 +299,23 @@ for x, spin, a in ds:
             if true > 1e-6:
                 err_clear = max(err_clear, est - true)
 
+    # 10b. version 3.6 report numbers: motor strength needed for the job at the real weight, and the plain table split
+    need_t, wm = a["thrust_needed"], 1.0 / opt.WEIGHT_MARGIN
+    pts = [p for sc in ([wm] + ([opt.MIN_WEIGHT_FACTOR * wm] if opt.MIN_WEIGHT_FACTOR < 1 else []))
+           for p in job_points(G, mass, normals, weight_scale=sc)]
+    def strong_enough(f):
+        lo, hi = np.where(LO < 0, LO * f, LO), HI * f
+        return bool(np.all(hi >= lo)) and all(reachable(G, wf + fixed, lo, hi) for wf, fixed in pts)
+    err_need += (not strong_enough(need_t * (1 + 1e-5))) + strong_enough(need_t * (1 - 2e-3))
+    P = np.linalg.pinv(G)
+    split_ok = all(np.all(P @ (wf + fixed) <= HI + 1e-7) and np.all(P @ (wf + fixed) >= LO - 1e-7)
+                   for wf, fixed in pts + [q for sc in [wm] for q in job_points(G, mass, np.vstack((P, -P)), weight_scale=sc)])
+    err_split += split_ok != (a["simple_split"]["safety_factor"] >= 1.0)
+
     # 11-13: version 3.3 goals.  CAP is changed for the tilt test, so these run last for each design.
     normals, af = opt.build_faces(G)
     hz = opt.reach(af, tab.t_fwd, tab.t_rev_eff)
-    _, c_, ht_, hr_ = opt.job_pieces(normals, TR, MODE, CAP, UP, SIDE)
+    job = opt.Job(normals, TR, MODE, CAP, UP, SIDE)
     wl = None if opt.MIN_WEIGHT_FACTOR >= 1 else mass * opt.GRAVITY * opt.MIN_WEIGHT_FACTOR
     # 11. agility: angular acceleration alpha about every axis (torque J alpha) in place of the torque reserve
     J = a["inertia_tensor"]
@@ -321,7 +345,7 @@ for x, spin, a in ds:
         n_contact += 1
     p_tool, d_tool = np.array([0.25, 0.05, -0.10]), np.array([1.0, 0.3, -0.2]) / np.linalg.norm([1.0, 0.3, -0.2])
     wc = np.concatenate((d_tool, np.cross(p_tool - a["com_vector"], d_tool)))
-    F2 = opt.max_contact_force(normals, hz, c_, hr_, mass * G0, wc, wl)
+    F2 = opt.smallest(opt.contact_force_rows(hz, job, mass * G0, wc, wl))
     if F2 > 1e-6:
         err_lever = max(err_lever, contact_err(F2, p_tool, d_tool))
     # 13. tilt range (upright jobs): the job fits just inside it and fails just outside
@@ -351,6 +375,8 @@ if ds and ds[0][2]["motor_failure"] is not None and zero_inside:
 check("hover power = general convex solver", err_pow < 2e-3, f"(max rel. error {err_pow:.1e})")
 check("compiled face directions = SVD face directions", err_faces < 1e-9, f"(max rel. difference {err_faces:.1e})")
 check("compiled power solver matches SLSQP (never more than 1e-6 worse)", err_newton < 1e-6, f"(max rel. excess {err_newton:.1e})")
+check("motor strength needed: enough just above, too little just below", err_need == 0)
+check("least-squares table alone: verdict = trying it on the test wrenches", err_split == 0)
 if n_agil:
     check("agility (angular acceleration about every axis) = LP ray shooting", err_agil < 1e-6,
           f"(max rel. error {err_agil:.1e}, {n_agil} designs)")

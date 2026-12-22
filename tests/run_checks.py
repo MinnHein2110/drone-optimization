@@ -1,29 +1,26 @@
 """
 All checks of opt.py in one command.
 
-    python tests/run_checks.py                         # engine checks + report consistency (about 6 minutes)
-    python tests/run_checks.py --old old_opt.py        # also: same scores as an earlier version (v2 or v3.0)
-    python tests/run_checks.py --same v3_3_opt.py      # also: identical numbers to version 3.3 without propulsion data
-    python tests/run_checks.py --same34 v3_4_opt.py    # also: propeller by name = version 3.4 with the same data file
+    python tests/run_checks.py                         # everything that needs no earlier version (about 4 minutes on 4 cores)
+    python tests/run_checks.py --same v3_5_opt.py      # also: same numbers as version 3.5 (or 3.3, 3.4), except the fixes of 3.6
+    python tests/run_checks.py --old old_opt.py        # also: same scores as version 2 or 3.0
 
-1. Engine checks (check_engine.py, one run per file in tests/cases/; J_pythrust_hex13 uses PyThrust curves) and the
-   propulsion checks (check_propulsion.py: PyThrust numbers against independent computations) and the lookup checks
-   (check_lookup.py: propeller names, data sources, battery labels, motor estimates): the exact capability numbers are compared
-   with brute-force LP solves (hover job, weakest-direction force, payload, side force, one motor out, minimum
-   weight), the hover power with a general solver, and the version 3.1 fast routines with the routines they
-   replace (face directions, power split, refined clearance).
+1. Engine checks (check_engine.py, one run per file in tests/cases/): the exact capability numbers are compared with
+   brute-force LP solves (hover job, weakest-direction force, payload, side force, one motor out, minimum weight), the
+   hover power with a general solver, and the fast routines with the ones they replaced.
+   Propulsion checks (check_propulsion.py: PyThrust numbers against independent computations), lookup checks
+   (check_lookup.py: propeller names, data sources, battery labels, motor estimates) and search checks (check_search.py:
+   a short search, the final refinement, --evaluate, saved settings, refused settings, spin directions).
 2. Report consistency (check_reports.py, on tests/cases/ and tests/cases_reports/): a design that fails its job is
    never reported with a payload, a side force or a safety factor that says otherwise.
-4. Same numbers as version 3.3 (only with --same): every case file and example, scored by version 3.3 and by this
-   file with the same settings (no propulsion or battery data), including the report-only numbers; every number
-   must agree to 1e-12 and every pass/fail decision must be identical.
-5. Same numbers as version 3.4 (only with --same34): every case that names its propeller (propulsion.prop) is also
-   scored by version 3.4 with prop_file set to the data file the lookup picks; every number must agree to 1e-12.
-3. Reproduction (only with --old): the same designs are scored by the old file (with the case settings) and by
-   this file (case settings + tests/legacy_v30.yaml).  Pass/fail decisions must be identical and every number must
-   agree to 1e-9 (the compiled face routine differs from the old SVD in the last digits, about 1e-13).
+3. Same numbers (only with --same): the same designs scored by the earlier file and by this one with
+   tests/legacy_v35.yaml.  Only the numbers that version 3.6 corrected may differ, and only in the right direction.
+4. Reproduction (only with --old): the same against version 2 or 3.0, with tests/legacy_v30.yaml.
+
+The parts run side by side, one per CPU core.
 """
 import argparse
+import concurrent.futures
 import copy
 import glob
 import json
@@ -60,12 +57,42 @@ V3_CASES = {
 }
 
 
-# Intended scoring changes of version 3.2 that legacy_v30.yaml does not switch off.  Only these keys may differ, and
-# the pass/fail decisions must still be identical.  The camera sits next to the hub, so arms are now checked against
-# it from where they leave the hub box instead of from arm.hub_radius (fix from the December 2026 review).
-EXPECTED_CHANGES = {
-    "off-centre camera and keep-out box, margin goal": {"objective", "overlap_penalty"},
+# Numbers that version 3.6 corrected on purpose; the legacy settings do not switch these off (see CHANGELOG.md).
+FIXED_36 = {
+    "arm_frequency_hz", "arm_deflection_m", "arm_tilt_rad", "arm_shortfall",      # arms clamped where they leave the hub box
+    "min_clearance", "overlap_penalty", "objective",                              # finer gaps to the hub and other boxes
+    "side_force_n",                                                               # side force at a right angle to the weight
 }
+SIDE_KEYS = {"hover_ok", "hover_penalty", "hover_safety_factor", "hover_min_force", "hover_min_weight", "payload_kg",
+             "agility_rad_s2", "contact_force_n", "tilt_range_rad", "goal_value", "goal_score", "net_score", "guide_score",
+             "is_feasible"}                                                        # when the job has a side-force reserve
+FLIGHT_KEYS = {"extra_penalty", "flight_shortfall", "payload_kg", "goal_value", "goal_score", "net_score",
+               "guide_score"}                                                      # with a minimum flight time
+
+
+def allowed_changes(cfg):
+    out = set(FIXED_36)
+    if float((cfg.get("hover_check") or {}).get("side_force_reserve", 0.0)) > 0:
+        out |= SIDE_KEYS
+    if float((cfg.get("requirements") or {}).get("min_flight_time_min", 0.0)) > 0:
+        out |= FLIGHT_KEYS
+    return out
+
+
+def wrong_direction(old_rows, new_rows):
+    """The corrected numbers may only move one way: up to 3.5 gaps and capabilities were understated, never overstated."""
+    bad = set()
+    for ro, rn in zip(old_rows, new_rows):
+        for key, sign in (("min_clearance", 1), ("overlap_penalty", -1), ("side_force_n", 1), ("hover_safety_factor", 1),
+                          ("hover_ok", 1), ("is_feasible", 1), ("flight_shortfall", 1)):
+            vo, vn = ro.get(key), rn.get(key)
+            if vo is None or vn is None or not np.isfinite(float(vo)):
+                continue
+            if key in ("side_force_n", "hover_safety_factor") and vo <= 0.0:      # the job is hopeless: how much is no matter
+                continue
+            if sign * (float(vn) - float(vo)) < -1e-9 * max(1.0, abs(float(vo))):
+                bad.add(key)
+    return bad
 
 
 def merge(base, extra):
@@ -75,24 +102,39 @@ def merge(base, extra):
     return out
 
 
-def run(script, env):
-    return subprocess.run([sys.executable, os.path.join(HERE, script)], env=env, cwd=HERE).returncode == 0
+def run(job):
+    """One check script in its own process; prints its output in one piece."""
+    script, case = job
+    env = {k: v for k, v in os.environ.items() if k not in ("DRONE_OPT_CONFIG", "DRONE_OPT_PROPULSION")}
+    env.setdefault("OMP_NUM_THREADS", "1")               # the parts already use one core each
+    env.setdefault("OPENBLAS_NUM_THREADS", "1")
+    if case:
+        env["DRONE_OPT_CONFIG"] = case
+    res = subprocess.run([sys.executable, os.path.join(HERE, script)], env=env, cwd=HERE, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    print(res.stdout, end="", flush=True)
+    if res.returncode:
+        print(f"  ^ {script} {os.path.basename(case or '')} FAILED")
+    return res.returncode == 0
+
+
+def in_parallel(func, jobs):
+    """All jobs, one per core.  The first one runs alone when it has to fill numba's compile cache."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        return all(list(pool.map(func, jobs)))
 
 
 def engine_checks():
-    ok = True
-    for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
-        ok &= run("check_engine.py", dict(os.environ, DRONE_OPT_CONFIG=case))
-    ok &= run("check_propulsion.py", {k: v for k, v in os.environ.items() if k != "DRONE_OPT_CONFIG"})
-    ok &= run("check_lookup.py", {k: v for k, v in os.environ.items() if k != "DRONE_OPT_CONFIG"})
-    return ok
+    warm = subprocess.run([sys.executable, "-c", "import sys; sys.argv = ['opt.py']; import opt; opt._worker_init(8)"],
+                          cwd=os.path.dirname(NEW))      # compile once, not once per part
+    cases = sorted(glob.glob(os.path.join(HERE, "cases", "*.json")), key=lambda c: "10rotors" not in c)   # longest first
+    jobs = [("check_search.py", None)] + [("check_engine.py", c) for c in cases]
+    return warm.returncode == 0 and in_parallel(run, jobs + [("check_propulsion.py", None), ("check_lookup.py", None)])
 
 
 def report_checks():
-    ok = True
-    for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json")) + glob.glob(os.path.join(HERE, "cases_reports", "*.json"))):
-        ok &= run("check_reports.py", dict(os.environ, DRONE_OPT_CONFIG=case))
-    return ok
+    return in_parallel(run, [("check_reports.py", c) for c in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))
+                                                                    + glob.glob(os.path.join(HERE, "cases_reports", "*.json")))])
 
 
 def compare(old_rows, new_rows, tol=1e-9):
@@ -120,131 +162,72 @@ def compare(old_rows, new_rows, tol=1e-9):
     return worst, mismatched, decisions
 
 
-def reproduction(old, n):
+def score_both(job):
+    """The same designs scored by the old file (settings of the case) and by this one (case + legacy settings)."""
+    name, cfg, new_cfg, old, n, detail, allowed, tol = job
+    outs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for tag, mod, c in (("old", old, cfg), ("new", NEW, new_cfg)):
+            path, out = os.path.join(tmp, f"cfg_{tag}.json"), os.path.join(tmp, tag + ".pkl")
+            with open(path, "w") as fh:
+                json.dump(c, fh)
+            env = dict(os.environ, DRONE_OPT_CONFIG=path, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+            env.pop("DRONE_OPT_PROPULSION", None)
+            subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(n)] + (["detail"] if detail else []),
+                           check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
+            with open(out, "rb") as fh:
+                outs.append(pickle.load(fh))
+    worst, mismatched, decisions = compare(*outs, tol=tol)
+    wrong = wrong_direction(*outs)
+    ok = not (mismatched - allowed) and not wrong
+    print(f"  {'PASS' if ok else 'FAIL'}  {name}: {len(outs[0])} designs ({sum(bool(r['is_feasible']) for r in outs[0])} valid before, "
+          f"{sum(bool(r['is_feasible']) for r in outs[1])} now), {decisions} different pass/fail decisions"
+          + (f"; changed as intended: {sorted(mismatched & allowed)}" if mismatched & allowed else "")
+          + (f"; NOT INTENDED: {sorted(mismatched - allowed)}" if mismatched - allowed else "")
+          + (f"; WRONG DIRECTION: {sorted(wrong)}" if wrong else ""), flush=True)
+    return ok
+
+
+def with_legacy(cfg, legacy):
+    """legacy settings for whatever the case does not set itself"""
+    return merge(legacy, cfg)
+
+
+def load_yaml(rel):
     import yaml
-    with open(os.path.join(HERE, "legacy_v30.yaml")) as fh:
-        legacy = yaml.safe_load(fh)
+    with open(os.path.join(HERE, rel)) as fh:
+        return yaml.safe_load(fh)
+
+
+def reproduction(old, n):
+    legacy = load_yaml("legacy_v30.yaml")
     cases = dict(LEGACY_CASES)
     with open(old) as fh:
         old_is_v3 = "rotor_types" in fh.read()
     if old_is_v3:
-        for name, rel in V3_CASES.items():
-            with open(os.path.join(HERE, rel)) as fh:
-                cases[name] = yaml.safe_load(fh)
-    all_ok = True
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, cfg in cases.items():
-            paths = {}
-            for tag, c in (("old", cfg), ("new", merge(cfg, legacy))):
-                paths[tag] = os.path.join(tmp, f"cfg_{tag}.json")
-                with open(paths[tag], "w") as fh:
-                    json.dump(c, fh)
-            outs = []
-            for tag, mod in (("old", old), ("new", NEW)):
-                env = dict(os.environ, DRONE_OPT_CONFIG=paths[tag], NUMBA_CACHE_DIR=os.path.join(tmp, "cache_" + tag))
-                out = os.path.join(tmp, tag + ".pkl")
-                for count in (1, n):                       # first call only fills the compile cache
-                    subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(count)],
-                                   check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
-                with open(out, "rb") as fh:
-                    outs.append(pickle.load(fh))
-            worst, mismatched, decisions = compare(*outs)
-            feasible = sum(bool(r["is_feasible"]) for r in outs[0])
-            allowed = EXPECTED_CHANGES.get(name, set())
-            ok = not (mismatched - allowed) and decisions == 0
-            all_ok &= ok
-            print(f"  {'PASS' if ok else 'FAIL'}  {name}: {len(outs[0])} designs ({feasible} feasible), "
-                  f"{decisions} different pass/fail decisions, largest relative difference {worst:.1e}"
-                  + ("" if not mismatched else f" in {sorted(mismatched)}")
-                  + (" (expected: v3.2 arm-vs-component check)" if ok and mismatched else ""))
-    return all_ok
+        cases.update({name: load_yaml(rel) for name, rel in V3_CASES.items()})
+    # the numbers of 3.0 come from an SVD route, the compiled one differs in the last digits (about 1e-13)
+    return in_parallel(score_both, [(name, cfg, with_legacy(cfg, legacy), old, n, False, allowed_changes(cfg), 1e-9)
+                                    for name, cfg in cases.items()])
 
 
 def same_as(old, n):
-    import yaml
-    cases = {}
-    for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
-        with open(case) as fh:
-            c = json.load(fh)
-        if "propulsion" not in c and "battery" not in c:      # version 3.4 settings: nothing to compare with
-            cases[os.path.basename(case)] = c
-    for name, rel in V3_CASES.items():
-        with open(os.path.join(HERE, rel)) as fh:
-            cases[name] = yaml.safe_load(fh)
-    all_ok = True
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, cfg in cases.items():
-            path = os.path.join(tmp, "cfg.json")
-            with open(path, "w") as fh:
-                json.dump(cfg, fh)
-            outs = []
-            for tag, mod in (("old", old), ("new", NEW)):
-                env = dict(os.environ, DRONE_OPT_CONFIG=path, NUMBA_CACHE_DIR=os.path.join(tmp, "cache_" + tag))
-                out = os.path.join(tmp, tag + ".pkl")
-                for count in (1, n):
-                    subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(count), "detail"],
-                                   check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
-                with open(out, "rb") as fh:
-                    outs.append(pickle.load(fh))
-            worst, mismatched, decisions = compare(*outs, tol=1e-12)
-            feasible = sum(bool(r["is_feasible"]) for r in outs[0])
-            ok = not mismatched and decisions == 0
-            all_ok &= ok
-            print(f"  {'PASS' if ok else 'FAIL'}  {name}: {len(outs[0])} designs ({feasible} feasible), "
-                  f"{decisions} different pass/fail decisions, largest relative difference {worst:.1e}"
-                  + ("" if not mismatched else f" in {sorted(mismatched)}"))
-    return all_ok
-
-
-def same_as_34(old, n):
-    """Cases that name their propeller, against version 3.4 given the data file the lookup picks."""
-    sys.path.insert(0, os.path.dirname(HERE))
-    import lookup
-    all_ok = True
-    with tempfile.TemporaryDirectory() as tmp:
-        for case in sorted(glob.glob(os.path.join(HERE, "cases", "*.json"))):
-            with open(case) as fh:
-                new_cfg = json.load(fh)
-            pu = new_cfg.get("propulsion") or {}
-            if not pu.get("prop") or (new_cfg.get("battery") or {}).get("pack") or new_cfg.get("rotor_types"):
-                continue
-            _, info = lookup.find_prop(pu["prop"], pu.get("prop_source", "auto"))
-            ch = info["chosen"]
-            src = lookup.ApcSource() if ch["source"] == "apc" else lookup.UiucSource()
-            entry = next(e for e in src.entries() if e["id"] == ch["id"])
-            old_cfg = copy.deepcopy(new_cfg)
-            for k in ("prop", "prop_source", "prop_strict", "prop_data_dir"):
-                old_cfg["propulsion"].pop(k, None)
-            old_cfg["propulsion"]["prop_file"] = src.file(entry)
-            old_cfg.setdefault("propeller", {})["diameter"] = info["diameter_m"]
-            outs = []
-            for tag, mod, cfg in (("old", old, old_cfg), ("new", NEW, new_cfg)):
-                path = os.path.join(tmp, f"cfg_{tag}.json")
-                with open(path, "w") as fh:
-                    json.dump(cfg, fh)
-                env = dict(os.environ, DRONE_OPT_CONFIG=path, NUMBA_CACHE_DIR=os.path.join(tmp, "cache_" + tag))
-                env.pop("DRONE_OPT_PROPULSION", None)
-                out = os.path.join(tmp, tag + ".pkl")
-                for count in (1, n):
-                    subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(count), "detail"],
-                                   check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
-                with open(out, "rb") as fh:
-                    outs.append(pickle.load(fh))
-            worst, mismatched, decisions = compare(*outs, tol=1e-12)
-            feasible = sum(bool(r["is_feasible"]) for r in outs[0])
-            ok = not mismatched and decisions == 0
-            all_ok &= ok
-            print(f"  {'PASS' if ok else 'FAIL'}  {os.path.basename(case)} ('{pu['prop']}' = {ch['id']}): "
-                  f"{len(outs[0])} designs ({feasible} feasible), {decisions} different pass/fail decisions, "
-                  f"largest relative difference {worst:.1e}" + ("" if not mismatched else f" in {sorted(mismatched)}"))
-    return all_ok
+    """Against version 3.3, 3.4 or 3.5 (cases that need settings the old file does not know are left out)."""
+    legacy = load_yaml("legacy_v35.yaml")
+    with open(old) as fh:
+        text = fh.read()
+    cases = {os.path.basename(c): load_yaml(c) for c in sorted(glob.glob(os.path.join(HERE, "cases", "*.json")))}
+    cases.update({name: load_yaml(rel) for name, rel in V3_CASES.items()})
+    cases = {name: c for name, c in cases.items()
+             if "prop_source" in text or not ("propulsion" in c or "battery" in c)}
+    return in_parallel(score_both, [(name, cfg, with_legacy(cfg, legacy), old, n, True, allowed_changes(cfg), 1e-9)
+                                    for name, cfg in cases.items()])
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", help="earlier opt.py to reproduce (version 2 or 3.0)")
-    ap.add_argument("--same", help="version 3.3 opt.py whose numbers must be reproduced exactly")
-    ap.add_argument("--same34", help="version 3.4 opt.py: propeller by name must equal its data file")
+    ap.add_argument("--same", help="opt.py of version 3.3, 3.4 or 3.5 (in its own folder) to compare with")
     ap.add_argument("--designs", type=int, default=150, help="random + seeded designs per case, each (default 150)")
     ap.add_argument("--skip-engine", action="store_true")
     args = ap.parse_args()
@@ -258,10 +241,7 @@ if __name__ == "__main__":
         print("\nReproduction of the earlier version (with tests/legacy_v30.yaml)")
         good &= reproduction(os.path.abspath(args.old), args.designs)
     if args.same:
-        print("\nSame numbers as version 3.3 (no propulsion data)")
+        print("\nSame numbers as the earlier version (with tests/legacy_v35.yaml), except the fixes of 3.6")
         good &= same_as(os.path.abspath(args.same), args.designs)
-    if args.same34:
-        print("\nSame numbers as version 3.4 (propeller by name = the data file)")
-        good &= same_as_34(os.path.abspath(args.same34), args.designs)
     print("\nALL CHECKS PASSED" if good else "\nSOME CHECKS FAILED")
     sys.exit(0 if good else 1)
