@@ -1,3 +1,155 @@
+# opt.py 3.7: thrust lost in another rotor's air stream (Dec 2026)
+
+Up to 3.6 a rotor kept its full thrust wherever it sat; the airflow rules only punished layouts whose streams hit other
+parts within about 25 cm. Real propellers lose thrust in a stream, also farther away: one propeller 1 to 3 diameters
+behind another gives about 45% less. New file `wash.py` estimates that loss, and every check that uses max thrust now
+uses the lowered value: hover, one motor out, payload, side force, agility, contact force, tilt range, motor strength, the
+mixer-table check and the thrust limits in the power numbers. The airflow rules of 3.6 stay as they are.
+
+**Setting:** `wake.thrust_loss: off | low | middle | high` or a number. `middle` (1) is the default, `low` is 0.7 and
+`high` 1.3 times the loss. `off` gives the numbers of 3.6 (`tests/legacy_v36.yaml`).
+
+**Propeller pitch:** steep propellers lose less than flat ones. The pitch comes from the name in `propulsion.prop`; without
+a name type `propeller.pitch` in metres, or the typical 0.7 x diameter is used and the report says so.
+
+## How it works
+
+1. The air behind a propeller is a round jet that slows down and widens with distance.
+2. Its speed is averaged over the other propeller's disc, so partly covered discs and tilted axes count for their part.
+   Any layout works; nothing assumes symmetry. Streams of several rotors add up.
+3. The loss at that air speed is a fit to 1140 UIUC wind-tunnel runs with airspeed (4 to 11 inch propellers). Air blowing
+   INTO a rotor's own stream (two rotors facing each other) costs up to 30%, also from tests.
+4. Every rotor gets the worst loss it can see, with every other rotor at full thrust in its worst direction. That is on
+   the safe side, and the hover check stays exact and fast.
+
+## How good it is
+
+| Test | Thrust left in the test | Model (`middle`) |
+|---|---|---|
+| 9.4 inch propellers, 1 / 3 / 11 diameters behind (used for tuning) | 0.55 / 0.55 / 0.85 | 0.56 / 0.56 / 0.84 |
+| the same moved 1 diameter sideways, at 1 / 3 / 5 / 7.5 diameters: gain (used for tuning) | 1.84 / 1.77 / 1.51 / 1.26 x | 1.77 / 1.77 / 1.50 / 1.21 x |
+| two small quadrotors above each other, 2.9 / more than 13.6 diameters (NOT used) | 0.65-0.70 / 0.95-0.98 | 0.56 / 0.88 (`low`: 0.69 / 0.92) |
+
+So `middle` is probably somewhat pessimistic for small propellers. No test was found for tilted or crossing streams,
+reversible rotors and ducted fans, and an omnidirectional drone has mostly those. The report names every rotor that loses
+0.5% or more, whose stream it sits in, and says "ROUGH ESTIMATE" or "NOT COVERED" where the tests do not reach.
+Not included: the extra power in moving air, blocking by the frame, fast flight, the ground.
+
+## What it changes
+
+Little for layouts that already pass the airflow rules, because those keep the streams away from the rotors. `--fast` runs
+of the default drone, seeds 1 / 2 / 3:
+
+| `wake.thrust_loss` | Net score | Time |
+|---|---|---|
+| `off` (= 3.6) | 1.141 / 1.179 / 1.286 | 28.0 / 28.0 / 29.3 s |
+| `middle` | 1.251 / 1.206 / 1.223 | 29.5 / 28.9 / 27.0 s |
+
+The score differences are run-to-run scatter, not an effect of the loss: any small change sends the search another way.
+Scored again with the loss on, two of the three `off` designs keep their score and stay valid; the first one sat exactly
+on the 30% margin, loses 1% on one rotor and just fails. One design takes about 6% longer to score (0.60 instead of
+0.56 ms). In `--fast` runs of the four example drones no
+rotor of the final design loses 0.5% or more.
+Layouts with a rotor in a stream beyond 25 cm are the ones that change: among designs scattered around the starting
+layouts, 63 of 400 lose more than 2% on some rotor, up to 38%.
+
+## Files
+
+- Results: `thrust_loss_in_streams`, `hover_safety_factor_without_stream_loss`, `thrust_loss_strength`; per rotor (also in
+  the mount table) `thrust_min_in_stream_N` and `thrust_max_in_stream_N` next to the limits of the rotor on its own.
+- `tests/check_wash.py`, and `tests/run_checks.py --same` also takes a 3.6 `opt.py` (every number must be the same).
+
+# opt.py 3.6: fixes from the December review (22 Dec 2026)
+
+Three reviews of 3.5 (physics, search and scoring, motor and battery) found errors in the code. This version fixes the
+ones with a clear answer. **Some old designs score differently, and some are no longer valid.** Re-score yours with
+`python opt.py --config my.yaml --evaluate my_results.json`; `tests/legacy_v35.yaml` brings back the old settings.
+
+## What can make an old design fail or change
+
+| Change | Effect on old designs |
+|---|---|
+| **CW and CCW were swapped** in every mount table, mixer table, URDF and plot. The maths was right, the names were wrong. A `+1` rotor turns CCW seen from the side it pushes towards (PX4: positive KM). | Layouts and scores are the same. Tables saved by 3.5 or earlier have the two names the wrong way round: make new ones with `--evaluate` before building. If ALL propellers of a drone were swapped, its yaw command would be reversed. |
+| **30% spare thrust by default**: `hover_check.weight_margin` is 1.3, was 1.0. With 1.0 a drone whose motors are slightly weaker than planned already fails. | A design whose weakest direction holds less than 1.3 x its weight (with the steering reserve) is no longer valid. Configs that set `weight_margin` themselves keep their value. |
+| **Battery cutoff voltage**: full throttle is now held where the pack stays above its cutoff (3.3 V per LiPo cell). 3.5 let it sag to 2.2 V in one example. | Less max thrust on small packs: 6S 1500 mAh with eight 5-inch rotors 7.7 N before, 4.5 N now. A measured `battery.cell_resistance` matters a lot here. |
+| **End of the flight**: max thrust is worked out at `max_thrust_charge` or at the charge where the flight ends, whichever is lower. | With the default 80% usable charge: at 20% instead of 30%. |
+| **Reverse thrust with propeller data** is `propulsion.reverse_thrust_ratio` (0.73) x the computed forward thrust. It used to stay at the typed number, even above the forward thrust. | Usually less reverse thrust, so less force in the weakest direction. The 0.73 is an estimate. |
+| **Wake lengths grow with the main propeller** (`wake.reference_diameter`). The defaults belong to a 5-inch propeller and used to stay 25 cm for any size. Lengths you typed are not touched. | Layouts with big propellers and default wake lengths get stricter airflow rules. |
+| **Minimum flight time** is charged to every design that misses it. It used to count only once all other rules passed, so a nearly legal design scored better than a legal one. | The search now really looks for legal designs. |
+| **Side force** is taken at a right angle to the weight. The old formula added the two as if they could point the same way. | More side force reported (up to several times more for omnidirectional drones), and a `side_force_reserve` is easier to meet. |
+
+## A better final refinement
+
+`search.polish: both` is the new default: a refinement that follows the slope of a smoothed score (`smooth`), then
+COBYLA, and the better result is kept. The score is always a "worst direction" number with sharp ridges, and COBYLA
+alone got stuck on them. From the same 2 starting layouts per goal, the smooth step beat COBYLA for all 11 goals.
+`--fast` runs, 3.5 against 3.6 (scores of single short runs, and 3.6 also had to keep the 30% margin):
+
+| Drone | 3.5 | 3.6 |
+|---|---|---|
+| default, seeds 1 / 2 / 3 | 0.85 / 1.00 / 0.93 | 1.14 / 1.18 / 1.29 |
+| `omni_offset_camera` (margin) | 1.56 | 1.78 |
+| `mixed_lift_steer` (payload; the side-force fix helps too) | 0.95 | 1.39 |
+| `heavy_lift_hex` (efficiency; margin 1.15) | 0.611 | 0.616 |
+| `pythrust_hex13` (flight time) | 0.47 | 0.53 |
+
+A config that says `polish: cobyla` keeps COBYLA. Copies of the old `drone_config.yaml` do say that: change it to `both`.
+
+## Search and results
+
+- Every run has a seed; it is printed and saved. `<prefix>_config_used.yaml` now holds the values from the command line
+  too, so it repeats the search, with any number of workers. (Only the very first run after an update can differ,
+  because the code is compiled during it.)
+- The scores of all runs are printed and saved, with a warning when the best ones differ by more than 2%.
+- No valid starting layout: the search starts from the random layouts that miss the rules by the least.
+- Identical rotors: only the NUMBER of CCW rotors matters, because the search may put any rotor anywhere. The 70 balanced
+  patterns of 8 rotors are one problem, so `num_spins` now goes 4/4, 5/3, 6/2. Differences between balanced patterns
+  in earlier results were run-to-run scatter.
+- `--evaluate`: a rotor outside its radius or tilt limits makes a design invalid; the best design is the best valid one;
+  the mount and mixer tables are written too (`<prefix>_eval_mounts.csv`, `_eval_mixer.csv`).
+- The mount and mixer tables have a `valid` column, and the report names the broken rules.
+- An existing `<prefix>_results.json` is kept under its date and time instead of being overwritten.
+- Settings out of range are refused with a message: negative penalties, sizes in the wrong unit, text instead of
+  numbers, `yes`-like text for true/false, and more.
+
+## New report lines
+
+- How strong the motors must be for the job at the real weight, so how much weaker they may turn out.
+- The hover strength when the flight controller uses the exported least-squares mixer table and nothing else. It is often
+  below 1: the hover check assumes a controller that shares thrust again when a motor reaches its limit. Report only.
+- Goal balance: how close the weakest direction is to the most any layout of that mass can have.
+
+## Smaller fixes
+
+- Gaps to the hub and other boxes get the same finer distance steps as gaps between rotors (3.5 understated some).
+- Arm stiffness: the arm is clamped where it leaves the hub box, not at `arm.hub_radius` for every arm.
+- `min_weight_factor` also counts in the motor-failure job. The payload for a flight time is solved exactly.
+- A rotor type with its own typed diameter or max thrust no longer inherits the main rotor's named propeller and motor.
+- Rotors without propeller data load the battery as well. A fixed-voltage pack gives no flight time above its current
+  limit. Reversed rotors no longer get throttle and rpm from the forward curve. A warning when even hover is outside
+  the propeller data, and when a battery is added to the default `hub.mass`, which already has one.
+- `lookup.py`: `5x4.3x3` is a three-blade propeller, and data for another blade count comes last, with a clear warning.
+  Battery labels: `10,000mAh`, `35-70C` and `60C/120C` (the lower rating counts), C rating and amperes together (the
+  lower limit counts). `propulsion.motor_rated_voltage` for the resistance estimate.
+- `parts.py`: the screen uses every hover direction, the reverse power factor and the same battery and ESC settings as
+  the exact check (its estimates now match to about 0.1%); it goes on down the list until a combination is valid;
+  `--rank goal` compares minutes, watts, metres and kilograms; one motor has one resistance whatever the battery; typed
+  wake lengths follow the propeller; `--old-battery-mass` takes the old battery out of `hub.mass`.
+
+## Left open on purpose
+
+These need a decision or new physics, not a repair: wakes do not reduce thrust or cost power; wakes end after two
+propeller diameters; the hover check does not demand that a simple mixer can do the job; the default goal, and one
+wake-penalty weight for all goals; arm mass is not tied to the tube size, and brackets and arm twist are missing; one
+total current limit instead of one per motor; the dead band of reversible motors near zero thrust.
+
+## Checks
+
+`python tests/run_checks.py` runs its parts side by side (about 4 minutes on 4 cores). New: `tests/check_search.py`
+(search, refinement, repeatability, `--evaluate`, refused settings, spin directions) and brute-force checks of the new
+side-force formula and report lines. `--same <3.5 opt.py>` scores the same designs with both versions and allows
+differences only in the numbers corrected above, and only in the right direction. It replaces `--same34`.
+
 # opt.py 3.5: parts by the names printed on them (15 Dec 2026)
 
 Version 3.4 needed a propeller data file and a cell file. Version 3.5 takes what is written on the parts or in

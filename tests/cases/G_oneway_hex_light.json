@@ -37,6 +37,7 @@
  },
  "hover_check": {
   "attitude_cap_deg": 15,
+  "weight_margin": 1.0,
   "torque_reserve": [
    2.0,
    2.0,

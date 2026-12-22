@@ -1,0 +1,18 @@
+{
+ "wake": {
+  "thrust_loss": 3
+ },
+ "hover_check": {
+  "weight_margin": 1.0,
+  "torque_reserve": 0.4
+ },
+ "motor": {
+  "max_thrust_forward": 18.0,
+  "max_thrust_reverse": 13.0
+ },
+ "requirements": {
+  "motor_failure": {
+   "enabled": true
+  }
+ }
+}

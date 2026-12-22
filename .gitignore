@@ -14,3 +14,4 @@ __pycache__/
 *_propulsion.json
 *_parts/
 *_spin_*.html
+*_results_*.json

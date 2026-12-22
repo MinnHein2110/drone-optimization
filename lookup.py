@@ -162,10 +162,16 @@ def canonical_series(brand, text):
         return None
     raw = str(text).strip()
     blades = ""
-    m = re.search(r"-\s*(\d)\s*$", raw)            # APC "9x6-4": four blades
+    m = re.match(r"\s*[xX\u00d7*]\s*([2-8])(?![\d.])", raw)    # "5x4.3x3": three blades (version 3.6)
     if m:
         blades = f"-{m.group(1)}"
+        raw = raw[m.end():]
+    m = re.search(r"-\s*(\d)\s*$", raw)            # APC "9x6-4": four blades
+    if m:
+        blades = blades or f"-{m.group(1)}"
         raw = raw[:m.start()]
+    raw = re.sub(r"\btri-?\s*blades?\b", "3-blade", raw, flags=re.I)
+    blades = "" if blades == "-2" else blades      # two blades is the normal case and is not written
     raw = raw.strip("-_, ")
     m = re.search(r"(\d)\s*(?:-?\s*blades?|b)\b", raw, re.I)
     if m and int(m.group(1)) >= 3:
@@ -178,6 +184,12 @@ def canonical_series(brand, text):
                 return code + blades
         return raw.upper().replace(" ", "") + blades
     return re.sub(r"\s+", " ", raw.upper()) + blades
+
+
+def blades_of(series):
+    """Blade count in a type code: 'E-3' -> 3; no count written means 2."""
+    m = re.search(r"-(\d)$", series or "")
+    return int(m.group(1)) if m else 2
 
 
 class PropSpec:
@@ -199,6 +211,10 @@ class PropSpec:
         rest = self.text[m.end():].strip()
         rest = re.sub(r"^mm\b", "", rest, flags=re.I).strip()
         self.series = canonical_series(self.brand, rest) if rest else None
+        if not self.series and re.fullmatch(r"(?:[xX\u00d7*]|-)\s*2", rest):
+            self.series = None                        # "5x3x2" says two blades, not which type
+        self.blades = blades_of(self.series)
+        self.only_blades = bool(self.series and re.fullmatch(r"-\d", self.series))     # a blade count, no type letters
 
     @property
     def diameter_m(self):
@@ -601,7 +617,8 @@ def _size_rel(e, spec):
 def tier_of(e, spec):
     same_size = abs(e["D_in"] - spec.diameter_in) <= EXACT_TOL_IN and abs(e["P_in"] - spec.pitch_in) <= EXACT_TOL_IN
     brand_ok = spec.brand is None or e["brand"] == spec.brand
-    series_ok = spec.series is None or (e["series"] or "") == spec.series
+    series_ok = spec.series is None or (e["series"] or "") == spec.series \
+        or (spec.only_blades and blades_of(e["series"]) == spec.blades)
     dd, dp = _size_rel(e, spec)
     if brand_ok and same_size and series_ok:
         return 0
@@ -629,7 +646,7 @@ def _source_ok(e, wanted):
 
 def _rank(e, spec):
     dd, dp = _size_rel(e, spec)
-    return (KIND_RANK.get(e["kind"], 3), round(dd + 0.5 * dp, 6), 0 if e.get("specimen") is None else 1, e["id"])
+    return (0 if blades_of(e["series"]) == spec.blades else 1, KIND_RANK.get(e["kind"], 3), round(dd + 0.5 * dp, 6), 0 if e.get("specimen") is None else 1, e["id"])
 
 
 def static_coeffs(table, rpm):
@@ -692,8 +709,12 @@ def find_prop(text, source="auto", data_folders=(), strict=False, offline=False)
             + "    Nearest propellers in the data:\n" + lines + "\n"
             + "    Use one of them (prop: \"<maker> <size><type>\"), or give the data by hand: a test table in "
               "propulsion.prop_data_dir (see lookup.read_table), or propulsion.prop_file.")
-    best_tier = min(t for t, _ in usable)
-    pick = sorted((e for t, e in usable if t == best_tier), key=lambda e: _rank(e, spec))
+    # version 3.6: another blade count is a bigger change than another type or a slightly different size
+    def other_blades(e):
+        return blades_of(e["series"]) != spec.blades
+    _, best_tier = min((other_blades(e), t) for t, e in usable)
+    crossed = all(other_blades(e) for _, e in usable)
+    pick = sorted((e for t, e in usable if t == best_tier and other_blades(e) == crossed), key=lambda e: _rank(e, spec))
     chosen = None
     for e in pick:              # a file that cannot be fetched or read: take the next one
         try:
@@ -722,6 +743,10 @@ def find_prop(text, source="auto", data_folders=(), strict=False, offline=False)
     if abs(table.diameter_m - spec.diameter_m) > 1e-9:
         table = table.scaled(spec.diameter_m)
     warnings = []
+    if blades_of(chosen["series"]) != spec.blades:
+        warnings.append(f"BLADE COUNT DIFFERS: '{text}' has {spec.blades} blades, the data is for "
+                        f"{blades_of(chosen['series'])}. Thrust, power and max rpm can be tens of percent off; use a "
+                        "propeller that has data, or your own test table (propulsion.prop_data_dir)")
     if best_tier == 1:
         warnings.append(f"no data for type '{spec.series}': used type '{chosen['series'] or '(none)'}' of the same size")
     if best_tier == 2:
@@ -797,7 +822,7 @@ def parse_pack(text):
     The capacity is the pack's (as on the label).  Returns a dict.
     """
     s = str(text)
-    low = s.lower()
+    low = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", s.lower())      # "10,000mAh"
     m = re.search(r"(\d+)\s*s\s*(?:(\d+)\s*p)?(?![a-z])", low)
     if not m:
         raise ValueError(f"battery '{text}': give the cell count, e.g. '6S' or '6S2P'")
@@ -809,12 +834,15 @@ def parse_pack(text):
     per_cell = bool(re.search(r"(mah|ah)\s*(/|per)\s*cell", low))
     pack_ah = cap_ah * parallel if per_cell else cap_ah
     c_m = re.search(r"(\d+(?:\.\d+)?)\s*c\b", low)
+    # "35-70C", "60C/120C": continuous and burst rating; the lower one is what the pack can hold (version 3.6)
+    c_2 = re.search(r"(?<![\d.])(\d+(?:\.\d+)?)\s*c?\s*[-/~\u2013]\s*(\d+(?:\.\d+)?)\s*c\b", low)
+    c_rating = min(float(c_2.group(1)), float(c_2.group(2))) if c_2 else (float(c_m.group(1)) if c_m else None)
     a_m = re.search(r"(\d+(?:\.\d+)?)\s*a\b(?!h)", low)
     w_m = re.search(r"(\d+(?:\.\d+)?)\s*(kg|g)\b", low)
     chem = "liion" if re.search(r"li-?ion|18650|21700|26650|4680|nmc|molicel|samsung|sony|lg\b", low) else "lipo"
     lihv = bool(re.search(r"lihv|hv\b", low))
     return dict(text=s, series=series, parallel=parallel, capacity_ah=pack_ah, cell_ah=pack_ah / parallel,
-                c_rating=float(c_m.group(1)) if c_m else None, max_current=float(a_m.group(1)) if a_m else None,
+                c_rating=c_rating, max_current=float(a_m.group(1)) if a_m else None,
                 mass_kg=(float(w_m.group(1)) * (1.0 if w_m.group(2) == "kg" else 1e-3)) if w_m else None,
                 chemistry=chem, lihv=lihv)
 
@@ -835,7 +863,11 @@ def pack_cell(p, cell_resistance=None):
                      "battery.cell_resistance from a measurement for better sag numbers)")
     else:
         r0 = float(cell_resistance)
-    if p["c_rating"] is not None:
+    if p["c_rating"] is not None and p["max_current"] is not None \
+            and p["max_current"] < p["c_rating"] * p["cell_ah"] * p["parallel"]:
+        i_cell = p["max_current"] / p["parallel"]
+        notes.append(f"current limit {p['max_current']:g} A from the label (lower than its {p['c_rating']:g}C)")
+    elif p["c_rating"] is not None:
         i_cell = p["c_rating"] * p["cell_ah"]
         notes.append(f"current limit {i_cell * p['parallel']:.0f} A from the label's {p['c_rating']:g}C "
                      "(labels are often optimistic)")
@@ -882,6 +914,8 @@ def estimate_motor(p, pack_voltage):
         raise ValueError("propulsion: motor_resistance / motor_no_load_current are not given; they can be estimated "
                          "from motor_max_current (on every motor listing), so give that, or the two values")
     if p.get("motor_resistance") is None:
+        # a motor's resistance does not change with the battery: use the voltage the motor is sold for, if given
+        pack_voltage = p.get("motor_rated_voltage") or pack_voltage
         p["motor_resistance"] = 0.15 * float(pack_voltage) / float(i_max)
         notes.append(f"motor resistance estimated at {1000 * p['motor_resistance']:.0f} mOhm (typical for "
                      f"{float(i_max):g} A at {float(pack_voltage):.1f} V; the data sheet value is better)")

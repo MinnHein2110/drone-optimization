@@ -1,0 +1,11 @@
+# Settings that make versions 3.6 and 3.7 score designs the way version 3.5 did, as far as settings can.
+# Merge them into a config (tests/run_checks.py --same does this) or copy them into your own file.
+# What stays different on purpose: side force, minimum flight time, gaps to the hub and other boxes, arm stiffness,
+# and max thrust with a battery model (cutoff voltage, end-of-flight charge).  See CHANGELOG.md, version 3.6.
+hover_check:
+  weight_margin: 1.0              # no spare thrust
+wake:
+  reference_diameter: main        # wake lengths do not grow with the main propeller
+  thrust_loss: off                # rotors lose no thrust in each other's air streams (version 3.7)
+search:
+  polish: cobyla

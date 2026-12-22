@@ -182,5 +182,24 @@ check("estimated motor: copper loss 15% at max current, I0 2.5%; PyThrust solves
       ok and len(notes) == 2 and np.isfinite(d_est["T_fwd"]) and len(d_est["motor_notes"]) == 2,
       f"({1000 * m['motor_resistance']:.0f} mOhm, {m['motor_no_load_current']:.2f} A, max {d_est['T_fwd']:.1f} N)")
 
+# version 3.6: blade counts, battery labels as they are printed, one resistance per motor
+check("'5x4.3x3', '5x4.3-3' and '5x4.3 tri-blade' are three-blade propellers",
+      all(lk.PropSpec(t).blades == 3 for t in ("5x4.3x3", "HQProp 5x4.3x3", "5x4.3-3", "5x4.3 tri-blade"))
+      and lk.PropSpec("APC 13x6.5E").blades == 2 and lk.PropSpec("5x3x2").series is None)
+two = dict(brand="HQProp", series="", D_in=5.0, P_in=4.3, kind="measured", id="two", source="uiuc")
+three = dict(brand="Gemfan", series="-3", D_in=5.0, P_in=4.3, kind="calculated", id="three", source="uiuc")
+want = lk.PropSpec("5x4.3x3")
+check("data with the typed blade count goes first", lk._rank(three, want) < lk._rank(two, want)
+      and lk.tier_of(three, want) == 0)
+p = lk.parse_pack("6S 10,000mAh 35-70C 1.3kg")
+check("'10,000mAh 35-70C': 10 Ah and the continuous 35C", p["capacity_ah"] == 10.0 and p["c_rating"] == 35.0)
+check("'60C/120C': the continuous 60C", lk.parse_pack("4S 1500mAh 60C/120C")["c_rating"] == 60.0)
+kw, _ = lk.pack_cell(lk.parse_pack("6S 5000mAh 50C 100A"))
+check("a label with C rating and amperes: the lower limit counts", abs(kw["max_current_a"] - 100.0) < 1e-9)
+m1, _ = lk.estimate_motor(dict(motor_kv=440, motor_max_current=30, motor_rated_voltage=22.2), 22.2)
+m2, _ = lk.estimate_motor(dict(motor_kv=440, motor_max_current=30, motor_rated_voltage=22.2), 14.8)
+check("with motor_rated_voltage the estimated resistance does not depend on the battery",
+      m1["motor_resistance"] == m2["motor_resistance"])
+
 print("lookup checks:", "ALL PASSED" if fails == 0 else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
