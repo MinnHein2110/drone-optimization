@@ -1,5 +1,5 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.6)
+#  drone_config.yaml  -  settings for opt.py (version 3.7)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)
@@ -55,6 +55,10 @@
 #    propulsion.reverse_thrust_ratio  reverse thrust follows the propeller data
 #    propulsion.motor_rated_voltage   for the motor resistance estimate
 #    wake.reference_diameter          wake lengths grow with the main propeller too
+#
+#  New in version 3.7 (see CHANGELOG.md):
+#    wake.thrust_loss       a rotor in another rotor's air stream loses thrust (off = as in 3.6)
+#    propeller.pitch        only for that loss; not needed when propulsion.prop names the propeller
 # =============================================================================
 
 goal:
@@ -115,6 +119,8 @@ propeller:
   figure_of_merit: 0.65     # hover efficiency of the propeller, 0-1 (power numbers only)
   thrust_coeff:             # C_T.  If set together with motor.max_rpm it REPLACES max_thrust_forward
   power_coeff:              # C_P.  If set together with thrust_coeff it REPLACES drag_torque_coeff and figure_of_merit
+  pitch:                    # m, the second number on the propeller: 5x4.3 inch = 0.109 m.  Only for wake.thrust_loss.
+                            # Empty = from the name in propulsion.prop, else 0.7 x diameter (typical)
 
 motor:
   diameter: 0.050           # m
@@ -272,6 +278,9 @@ battery:                    # version 3.4: the pack.  Used with propulsion data,
   capacity_factor: 1.0      # ageing: < 1 = a worn pack with less capacity
 
 wake:                       # C5 and the airflow penalty P_aero
+  thrust_loss: middle       # thrust a rotor loses in another rotor's air stream: off, low, middle, high, or a number
+                            # (middle = 1, tuned to wind-tunnel tests; low = 0.7; high = 1.3).  Every rotor's max
+                            # thrust is lowered by the worst loss it can see.  off = the numbers of version 3.6
   length: 0.25              # m, how far each rotor's air column reaches (reverse side is shorter)
   contraction:              # far-wake radius / prop radius.  Empty = 0.707 (open propeller); 1.0 for a ducted fan
   reference_diameter: auto  # which propeller the three lengths here belong to: a diameter in m; main = the main prop;

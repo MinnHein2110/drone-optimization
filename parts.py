@@ -244,7 +244,7 @@ def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix, old_di
     else:
         pr["diameter"] = float(prop["diameter"])
     pr["mass"] = float(prop["mass"])
-    for k in ("thrust_coeff", "power_coeff"):
+    for k in ("thrust_coeff", "power_coeff", "pitch"):      # they belong to the old propeller
         pr.pop(k, None)
     mo = target.setdefault("motor", {})
     mo["mass"] = float(motor["mass"])

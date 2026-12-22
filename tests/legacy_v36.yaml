@@ -1,0 +1,4 @@
+# Settings that make version 3.7 score designs exactly the way version 3.6 did.
+# Merge them into a config (tests/run_checks.py --same does this for a 3.6 opt.py) or copy them into your own file.
+wake:
+  thrust_loss: off                # rotors lose no thrust in each other's air streams

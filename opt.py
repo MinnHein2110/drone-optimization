@@ -19,6 +19,8 @@ import argparse
 from numba import njit
 import json
 
+import wash
+
 # =============================================================================
 # 0. Configuration
 # =============================================================================
@@ -78,8 +80,12 @@ import json
 # job keeps 30% spare thrust, full throttle respects the pack's cutoff voltage, reverse thrust follows the propeller
 # data, the minimum flight time counts for every design, the side force is at a right angle to the weight, and the
 # final refinement follows a smoothed score (search.polish).  tests/legacy_v35.yaml brings back the old settings.
+#
+# Version 3.7 (Dec 2026): a rotor that sits in another rotor's air stream loses thrust (wash.py, wake.thrust_loss).  Every
+# rotor's max thrust is lowered by the worst loss it can see, and every check that uses max thrust (hover, one motor
+# out, payload, side force, power, ...) uses the lowered one.  wake.thrust_loss: off gives the numbers of 3.6.
 
-VERSION = "3.6"
+VERSION = "3.7"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -105,6 +111,8 @@ DEFAULT_CONFIG = {
         "drag_torque_coeff": 0.02,        # c_tau, m: drag torque per newton of thrust
         "figure_of_merit": 0.65,          # hover efficiency of the propeller (power model only)
         "thrust_coeff": None,             # C_T; with motor.max_rpm it REPLACES max_thrust_forward: T = C_T rho n^2 D^4
+        "pitch": None,                    # m, blade pitch (the second number in "5x4.3"); used by wake.thrust_loss only.
+                                          # None = from the propeller's name in propulsion.prop, else 0.7 x diameter
         "power_coeff": None,              # C_P; with thrust_coeff it REPLACES drag_torque_coeff and figure_of_merit
     },
     "motor": {
@@ -211,6 +219,8 @@ DEFAULT_CONFIG = {
         "capacity_factor": 1.0,           # ageing: <1 = worn pack with less capacity
     },
     "wake": {                             # C5 and the airflow penalty P_aero
+        "thrust_loss": "middle",          # v3.7: thrust lost in another rotor's stream (wash.py): off, low, middle, high or
+                                          # a number (1 = middle, 0.7 = low, 1.3 = high)
         "length": 0.25,                   # m, forward wake length L (reverse length = L*sqrt(T_rev/T_fwd))
         "contraction": None,              # far-wake radius / prop radius; None = 0.707 (open rotor), 1.0 = ducted fan
         "reference_diameter": "auto",     # prop diameter [m] the lengths here belong to; "auto" = a default length belongs
@@ -486,6 +496,10 @@ def _check_values(cfg):
     ref = cfg["wake"]["reference_diameter"]
     if ref not in ("auto", "main"):
         _number(ref, "wake.reference_diameter (metres, or auto / main)", 1e-3, 5.0)
+    try:
+        wash.parse_strength(cfg["wake"]["thrust_loss"])
+    except ValueError as e:
+        raise ValueError(f"Config problem: {e}") from None
     _number(cfg["propulsion"]["reverse_thrust_ratio"], "propulsion.reverse_thrust_ratio", 0.0, 1.0)
 
 
@@ -509,6 +523,8 @@ def _check_config(cfg, user=None):
                       ("arm", ("diameter",)), ("hub", ("mass",))):
         for k in keys:
             need(float(cfg[sec][k]) > 0, f"{sec}.{k} must be > 0")
+    if p["pitch"] is not None:
+        _number(p["pitch"], "propeller.pitch (metres)", 1e-3, 2.0)
     need(float(p["drag_torque_coeff"]) >= 0, "propeller.drag_torque_coeff must be >= 0")
     need(float(m["max_thrust_forward"]) > 0, "motor.max_thrust_forward must be > 0")
     need(float(m["max_thrust_reverse"]) >= 0, "motor.max_thrust_reverse must be >= 0 (0 = one-way motors)")
@@ -664,6 +680,26 @@ def _keeps_typed_rotor(cfg, name):
 DEFAULT_D = float(DEFAULT_CONFIG["propeller"]["diameter"])
 
 
+def _pitch_ratio(cfg, name, P, D, typed_prop):
+    """Blade pitch / diameter of one rotor type and where it comes from (version 3.7, for wake.thrust_loss)."""
+    own = cfg["rotor_types"].get(name, {}) if name != BASE_TYPE else {}
+    typed_here = name == BASE_TYPE or "pitch" in own.get("propeller", {})
+    if P["pitch"] is not None and (typed_here or not own.get("propulsion", {}).get("prop")):
+        ref = D
+        if not typed_here:
+            # the pitch was typed for the main propeller: another size is taken as the same shape
+            main = cfg["propulsion"]["prop"]
+            ref = _lookup().prop_diameter_m(main) if main else float(cfg["propeller"]["diameter"])
+        ratio, where = float(P["pitch"]) / ref, "propeller.pitch"
+        _need(0.1 <= ratio <= 2.0, f"rotor type '{name}': propeller.pitch is {ratio:.2f} x the diameter; both are in metres "
+                                   "(5x4.3 inch = 0.127 and 0.109)")
+        return ratio, where
+    if typed_prop:
+        spec = _lookup().PropSpec(typed_prop)
+        return spec.pitch_in / spec.diameter_in, f"'{typed_prop}'"
+    return wash.TYPICAL_PITCH_RATIO, "typical value"
+
+
 def resolve_rotor_types(cfg, base_dir=None):
     """
     One flat record per rotor type: the top-level propeller/motor/arm/wake/geometry values with the type's own
@@ -718,6 +754,7 @@ def resolve_rotor_types(cfg, base_dir=None):
             if "drag_torque_coeff" not in ov.get("propeller", {}):
                 c_tau *= ratio
                 notes.append(f"drag_torque_coeff scaled x{ratio:.2f} with the prop diameter")
+        pitch_ratio, pitch_from = _pitch_ratio(cfg, name, P, D, typed_prop)
         ct, cp, rpm = P["thrust_coeff"], P["power_coeff"], M["max_rpm"]
         if ct is not None and rpm is not None:
             _need(float(ct) > 0 and float(rpm) > 0, f"rotor type '{name}': thrust_coeff and max_rpm must be > 0")
@@ -737,6 +774,7 @@ def resolve_rotor_types(cfg, base_dir=None):
             D_motor=float(M["diameter"]), H_motor=float(M["height"]), m_motor=float(M["mass"]),
             T_fwd=t_fwd, T_rev=float(M["max_thrust_reverse"]), idle=float(M["idle_thrust"]),
             eta=float(M["efficiency"]), tau=float(M["time_constant"]),
+            pitch_ratio=pitch_ratio, pitch_from=pitch_from, ct=None if ct is None else float(ct),
             k_pow=None, p_pow=1.5, c0_pow=0.0, propulsion=_type_propulsion(cfg, name), derived=None,
             D_arm=float(A["diameter"]), rho_arm=float(A["linear_density"]), self_clear=float(A["own_prop_clearance"]),
             arm_wall=float(A["wall_thickness"]), arm_E=float(A["youngs_modulus"]),
@@ -850,6 +888,7 @@ def _apply_propulsion(cfg, types, base_dir=None):
                               f"(propulsion.reverse_thrust_ratio; the typed {t['T_rev']:g} N is not used): an estimate, "
                               "measure it if the drone must fly on it")
             t["T_rev"] = share * d["T_fwd"]
+        t["ct"] = d["T_fwd"] / (float(cfg["power"]["air_density"]) * (d["full"]["rpm"] / 60.0) ** 2 * t["D_prop"] ** 4)
         t["k_pow"], t["p_pow"], t["c0_pow"] = d["k_pow"], d["p_pow"], d["c0_pow"]
         if d["time_constant"] is not None:
             t["tau"] = d["time_constant"]
@@ -960,6 +999,7 @@ MAX_SINGLE_ROTOR_HIT = float(CFG["wake"]["max_single_hit"])
 AERO_HW_WEIGHT = float(CFG["wake"]["weight_hardware"])
 AERO_STREAM_WEIGHT = float(CFG["wake"]["weight_stream"])
 ARM_WAKE_FACTOR = float(CFG["wake"]["arm_hit_factor"])
+THRUST_LOSS = wash.parse_strength(CFG["wake"]["thrust_loss"])      # version 3.7: 0 = off, 1 = middle
 WAKE_STRENGTH_SCALING = bool(CFG["wake"]["strength_scaling"])
 NEAR_FIELD_TOL = float(CFG["wake"]["near_field_tolerance"])
 NF_WEIGHT = float(CFG["penalties"]["near_field"])
@@ -1135,6 +1175,13 @@ def rotor_table(n=None):
     area = np.pi * (t.D_prop / 2.0) ** 2
     v_wake = np.sqrt(t.t_fwd / (2.0 * AIR_DENSITY * area))
     t.wake_w = v_wake / np.max(v_wake) if WAKE_STRENGTH_SCALING else np.ones(n)
+    # version 3.7: for the thrust lost in another rotor's stream (wash.py)
+    t.v_fwd = wash.hover_speed(t.t_fwd, t.R_prop, AIR_DENSITY)
+    t.v_rev = wash.hover_speed(t.t_rev, t.R_prop, AIR_DENSITY)
+    t.pitch_ratio = col("pitch_ratio")
+    t.ct = np.array([wash.TYPICAL_CT if s["ct"] is None else s["ct"] for s in S], dtype=float)
+    t.ducted = np.array([s["contraction"] is not None and s["contraction"] >= 0.95 for s in S])
+    t.loss_fwd = t.loss_rev = np.zeros(n)
     t.k_fwd = 1.0 / (col("fm") * col("eta") * np.sqrt(2.0 * AIR_DENSITY * area))
     # version 3.4: rotors with propulsion data use PyThrust's fitted curve  P = c0 + k |T|^p  instead
     has_curve = np.array([s["k_pow"] is not None for s in S])
@@ -1153,6 +1200,24 @@ def rotor_table(n=None):
     t.tip_ref = float(np.max(t.r_max + t.R_prop))
     _ROTOR_TABLES[n] = t
     return t
+
+
+def limits_in_wash(tab, p_prop, u):
+    """
+    Version 3.7: the rotor table with every thrust limit lowered by what the rotor loses in the other rotors' streams
+    (wash.py), for this design.  Each rotor gets the worst loss it can see, as if every other rotor pushed at full
+    thrust in its worst direction.  With wake.thrust_loss: off this is the table itself.
+    """
+    if THRUST_LOSS == 0.0:
+        return tab
+    lim = copy.copy(tab)
+    lim.loss_fwd, lim.loss_rev, lim.wash_speed = wash.thrust_loss(p_prop, u, tab.R_prop, tab.v_fwd, tab.v_rev,
+                                                                  tab.pitch_ratio, tab.ct, THRUST_LOSS)
+    lim.t_rev = tab.t_rev * (1.0 - lim.loss_rev)
+    lim.t_lo = np.where(tab.reversible, -lim.t_rev, tab.t_lo)
+    lim.t_rev_eff = -lim.t_lo
+    lim.t_fwd = np.maximum(tab.t_fwd * (1.0 - lim.loss_fwd), np.maximum(tab.t_lo, 0.0))
+    return lim
 
 
 def design_bounds(n=None, angle_bound=2.0 * np.pi):
@@ -2915,6 +2980,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
 
     p_prop = r + tab.offset_prop * u
     p_motor = r - tab.offset_motor * u
+    lim = limits_in_wash(tab, p_prop, u)     # version 3.7: thrust limits of this design (tab: a rotor on its own)
 
     p_arm = p_motor / 2.0
     H_arm = np.linalg.norm(p_motor, axis=0)
@@ -3018,7 +3084,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
         normals = a_faces = h_Z = job = None
     else:
         normals, a_faces = faces
-        h_Z = reach(a_faces, tab.t_fwd, tab.t_rev_eff)
+        h_Z = reach(a_faces, lim.t_fwd, lim.t_rev_eff)
         job = Job(normals, TORQUE_RESERVE, TORQUE_MODE, ATT_CAP, UP_AXIS, SIDE_RESERVE)
         hover_cap = fit_job(h_Z, job, weight_req,
                             None if MIN_WEIGHT_FACTOR >= 1.0 else total_mass * GRAVITY * MIN_WEIGHT_FACTOR)
@@ -3042,7 +3108,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
                 W_tests_list.append(np.concatenate((f_vec, m_vec)))
         W_tests = np.array(W_tests_list)  # Shape: (42, 6)
 
-        t_hi, t_dn = tab.t_fwd, tab.t_rev_eff
+        t_hi, t_dn = lim.t_fwd, lim.t_rev_eff
         hover_penalty = 0.0
         W_max_pos = np.sum(np.maximum(A_W * t_hi, -A_W * t_dn), axis=1)
         W_max_neg = np.sum(np.minimum(A_W * t_hi, -A_W * t_dn), axis=1)
@@ -3061,10 +3127,10 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
             (nf_violation <= 1e-9)
         )
 
-        if tab.uniform and tab.t_lo[0] == -T_max_rev and tab.t_fwd[0] == T_max_fwd:
+        if lim is tab and tab.uniform and tab.t_lo[0] == -T_max_rev and tab.t_fwd[0] == T_max_fwd:
             lp_bounds = (-T_max_rev, T_max_fwd)
         else:
-            lp_bounds = [(float(lo_i), float(hi_i)) for lo_i, hi_i in zip(tab.t_lo, t_hi)]
+            lp_bounds = [(float(lo_i), float(hi_i)) for lo_i, hi_i in zip(lim.t_lo, t_hi)]
         c = np.zeros(local_N)
         for k in range(len(W_tests)):
             w_req = W_tests[k]
@@ -3101,7 +3167,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
         if faces is None:
             failure_shortfall = 1.0 if REQ_FAIL else 0.0
         else:
-            failure = motor_out_analysis(G, normals, a_faces, tab.t_fwd, tab.t_rev_eff, total_mass, beta=smooth)
+            failure = motor_out_analysis(G, normals, a_faces, lim.t_fwd, lim.t_rev_eff, total_mass, beta=smooth)
             failure_shortfall = failure["shortfall"] if REQ_FAIL else 0.0
 
     # Arm stiffness: each arm as a tube clamped at the hub surface with its rotor as the tip mass
@@ -3142,7 +3208,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
     needs_power = wants_goal and GOAL in ("efficiency", "flight_time")
     if faces is not None and ((hover_ok and (needs_power or REQ_FLIGHT_MIN > 0.0 or detail))
                               or (force_goal and (needs_power or REQ_FLIGHT_MIN > 0.0))):
-        power = hover_power(G, total_mass, tab)
+        power = hover_power(G, total_mass, lim)
     if REQ_FLIGHT_MIN > 0.0:
         if power is None or power["flight_time_min"] is None:
             flight_shortfall = 1.0          # cannot hover yet, so no flight time at all
@@ -3160,11 +3226,15 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
     if arm_shortfall > 0.0:
         extra_penalty += PEN["arm_frequency"] * HOVER_SHORTFALL_SCALE * arm_shortfall
 
-    headroom = split = None                  # report only (version 3.6)
+    headroom = split = factor_no_loss = None                  # report only (version 3.6; the last one 3.7)
     if detail and faces is not None:
+        if lim is not tab:                   # the same job if no rotor lost thrust in another rotor's stream
+            fit = fit_job(reach(a_faces, tab.t_fwd, tab.t_rev_eff), job, weight_req,
+                          None if MIN_WEIGHT_FACTOR >= 1.0 else total_mass * GRAVITY * MIN_WEIGHT_FACTOR)
+            factor_no_loss = reported_factor(fit, *job_shortfall(fit, weight_req))
         light = None if MIN_WEIGHT_FACTOR >= 1.0 else total_mass * GRAVITY * MIN_WEIGHT_FACTOR
-        headroom = thrust_headroom(a_faces, tab, job, total_mass * GRAVITY, light)
-        split = simple_split_fit(G, tab, total_mass * GRAVITY, light)
+        headroom = thrust_headroom(a_faces, lim, job, total_mass * GRAVITY, light)
+        split = simple_split_fit(G, lim, total_mass * GRAVITY, light)
 
     # ---- the goal: one physical number to maximize (plus a small share of the balance score) -----
     weight = total_mass * GRAVITY
@@ -3183,7 +3253,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
                 payload_kg = 0.0       # a design that cannot do the job itself carries nothing
             elif REQ_FLIGHT_MIN > 0.0 and payload_kg > 0.0 and (is_feasible or force_goal or detail):
                 # version 3.4: the payload must also leave the required hover time (heavier = more power)
-                limited = payload_for_flight(G, total_mass, tab, PAYLOAD_POS - com_vector, payload_kg)
+                limited = payload_for_flight(G, total_mass, lim, PAYLOAD_POS - com_vector, payload_kg)
                 if limited < payload_kg and goal_rows is not None:
                     goal_rows = np.append(goal_rows, limited / total_mass)
                 payload_kg = limited
@@ -3267,7 +3337,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
         elif GOAL == "compact":
             proxy = 1.0 - max_tip / tab.tip_ref
         elif GOAL in ("efficiency", "flight_time") and UPRIGHT_JOB:
-            proxy = float(np.sum(tab.t_fwd * np.maximum(UP_AXIS @ u, 0.0)) / np.sum(tab.t_fwd))   # share of thrust that lifts
+            proxy = float(np.sum(lim.t_fwd * np.maximum(UP_AXIS @ u, 0.0)) / np.sum(tab.t_fwd))   # share of thrust that lifts
         elif GOAL == "fault_tolerance" and failure is not None:
             proxy = failure["worst_factor"]
         elif GOAL == "agility" and agility_raw is not None:
@@ -3330,6 +3400,8 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
         "hover_min_weight": hover_cap["min_weight"],
         "thrust_needed": headroom,
         "simple_split": split,
+        "limits": lim,
+        "hover_safety_factor_no_loss": factor_no_loss,
         "total_mass": total_mass,
         "nf_max": nf_violation,
         "nf_violation": nf_violation,
@@ -3967,6 +4039,48 @@ def broken_rules(a):
         (a["arm_shortfall"] > 1e-9, "arm bending frequency too low")) if bad]
 
 
+def wash_report(x, lim):
+    """
+    Version 3.7, for the report and the results file: what every rotor loses in the other rotors' streams, whose
+    streams they are, and whether wind-tunnel tests cover the case.  None with wake.thrust_loss: off.
+    """
+    if THRUST_LOSS == 0.0:
+        return None
+    r, u = get_vectors(x)
+    rows = wash.classify(r + lim.offset_prop * u, u, lim.R_prop, lim.wash_speed, lim.v_fwd, lim.v_rev, lim.ducted)
+    return [dict(rotor=i + 1, loss_forward=float(lim.loss_fwd[i]), loss_reverse=float(lim.loss_rev[i]),
+                 streams=[dict(rotor=j + 1, distance_diameters=d, axis_angle_deg=ang) for j, d, ang in row["sources"]],
+                 tests=row["group"], why=row["why"]) for i, row in enumerate(rows)]
+
+
+def wash_text(rows, analysis):
+    """The report lines about thrust lost in other rotors' streams."""
+    if rows is None:
+        return ["Thrust lost in other rotors' air streams: not counted (wake.thrust_loss is off)"]
+    head = f"Thrust lost in other rotors' air streams (strength {THRUST_LOSS:g}, every other rotor at full thrust): "
+    hit = [row for row in rows if max(row["loss_forward"], row["loss_reverse"]) >= 0.005]
+    if not hit:
+        return [head + "less than 0.5% on every rotor"]
+    before, after = analysis["hover_safety_factor_no_loss"], analysis["hover_safety_factor"]
+    lines = [head + f"{len(hit)} of {len(rows)} rotors lose some, at worst "
+             f"{100.0 * max(max(row['loss_forward'], row['loss_reverse']) for row in hit):.0f}%"
+             + ("" if before is None else f"; hover safety factor {after:.3f} with it, {before:.3f} without")]
+    for row in hit:
+        from_ = ", ".join(f"rotor {q['rotor']} ({q['distance_diameters']:.1f} prop diameters away along its stream, axes "
+                          f"{q['axis_angle_deg']:.0f} deg apart)" for q in row["streams"]) or "several weak streams"
+        parts = [f"{100.0 * row[k]:.0f}% {way}" for k, way in (("loss_forward", "pushing forward"), ("loss_reverse", "in reverse"))
+                 if row[k] >= 0.005]
+        lines.append(f"  rotor {row['rotor']}: up to {' and '.join(parts)}, from {from_}")
+        if row["tests"] in ("rough", "not covered"):
+            lines.append(("    ROUGH ESTIMATE" if row["tests"] == "rough" else "    WARNING: NOT COVERED by any test found")
+                         + f": {', '.join(row['why'])}")
+    if any(ROTOR_TYPES[nm]["pitch_from"] == "typical value" for nm in set(analysis["limits"].names)):
+        lines.append(f"  (propeller pitch not given: {wash.TYPICAL_PITCH_RATIO:g} x diameter assumed; set propulsion.prop or "
+                     "propeller.pitch. Flatter propellers lose more)")
+    lines.append("  (the hover power below does not include the extra power a rotor needs in moving air)")
+    return lines
+
+
 def validate_and_report(res_x, spin, f=None):
     analysis = analyze_configuration(res_x, spin, detail=True)
     r, u = get_vectors(res_x)
@@ -4044,6 +4158,8 @@ def validate_and_report(res_x, spin, f=None):
                f"force {sp['min_force']:.2f} N = {sp['min_force'] / weight:.3f} x weight, safety factor "
                f"{sp['safety_factor']:.3f} at the real weight" + ("" if sp["safety_factor"] >= 1.0 else
                ". Below 1: the flight controller must re-share thrust between the rotors to do the full job"))
+    for line in wash_text(wash_report(res_x, analysis["limits"]), analysis):
+        output(line)
     if analysis["hover_min_weight"] > 0:
         light = weight * MIN_WEIGHT_FACTOR
         output(f"  One-way motors: the drone must weigh at least {analysis['hover_min_weight']:.2f} N "
@@ -4135,6 +4251,7 @@ def rotor_rows(res_x, spin):
     tab = rotor_table(len(spin))
     p_prop = r + tab.offset_prop * u
     p_motor = r - tab.offset_motor * u
+    lim = limits_in_wash(tab, p_prop, u)
     rows = []
     for i in range(len(spin)):
         arm = p_motor[:, i]
@@ -4153,6 +4270,8 @@ def rotor_rows(res_x, spin):
             "tilt_from_up_deg": float(np.rad2deg(np.arccos(np.clip(float(u[:, i] @ UP_AXIS), -1.0, 1.0)))),
             "prop_diameter_m": float(tab.D_prop[i]),
             "thrust_min_N": float(tab.t_lo[i]), "thrust_max_N": float(tab.t_fwd[i]),
+            # version 3.7: the same limits with the worst thrust loss in the other rotors' streams
+            "thrust_min_in_stream_N": float(lim.t_lo[i]), "thrust_max_in_stream_N": float(lim.t_fwd[i]),
             "rotor_mass_kg": float(tab.m_rotor[i]),
         })
     return rows
@@ -4397,6 +4516,9 @@ def result_record(result, is_best, analysis):
         "motor_strength_needed": analysis["thrust_needed"],       # share of the max thrust that the job at the real weight needs
         "simple_split_safety_factor": None if analysis["simple_split"] is None else analysis["simple_split"]["safety_factor"],
         "simple_split_min_force_N": None if analysis["simple_split"] is None else analysis["simple_split"]["min_force"],
+        "hover_safety_factor_without_stream_loss": analysis["hover_safety_factor_no_loss"],
+        "thrust_loss_strength": THRUST_LOSS,
+        "thrust_loss_in_streams": wash_report(x, analysis["limits"]),
         "hover_check": HOVER_METHOD,
         "attitude_cap_deg": float(np.rad2deg(ATT_CAP)),
         "max_tip_radius_m": float(analysis["max_tip_radius"]),

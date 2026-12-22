@@ -18,15 +18,18 @@ LO, HI = tab.t_lo, tab.t_fwd
 UP, CAP = opt.UP_AXIS, opt.ATT_CAP
 TR, MODE, SIDE = opt.TORQUE_RESERVE, opt.TORQUE_MODE, opt.SIDE_RESERVE
 G0 = opt.GRAVITY * opt.WEIGHT_MARGIN
+STREAMS = opt.CFG["wake"]["thrust_loss"] == 3          # only in cases/K_stream_losses.json
 
 
-def reachable(G, w, lo=LO, hi=HI):
+def reachable(G, w, lo=None, hi=None):
+    lo, hi = LO if lo is None else lo, HI if hi is None else hi
     res = linprog(np.zeros(G.shape[1]), A_eq=G, b_eq=w, bounds=list(zip(lo, hi)), method="highs")
     return res.status == 0
 
 
-def ray(G, w_dir, w_fixed, lo=LO, hi=HI):
+def ray(G, w_dir, w_fixed, lo=None, hi=None):
     """largest s with  s*w_dir + w_fixed  reachable (None if not even s=0... is infeasible)"""
+    lo, hi = LO if lo is None else lo, HI if hi is None else hi
     n = G.shape[1]
     c = np.zeros(n + 1); c[-1] = -1.0
     A = np.hstack((G, -w_dir[:, None]))
@@ -168,6 +171,10 @@ def designs(count):
         x = opt.seed_guess(spin, pm, rng.uniform(45, 65), rng.choice([-1.0, 1.0]), twist=rng.uniform(0, 6.28),
                            order=rng.permutation(N))
         x = np.clip(x + rng.normal(0, np.tile([0.01, 0.15, 0.15, 0.25, 0.3], N)), b[:, 0], b[:, 1])
+        if STREAMS:                    # this case is about designs that really lose thrust in other rotors' streams
+            lim = opt.analyze_configuration(x, spin)["limits"]
+            if max(np.max(lim.loss_fwd), np.max(lim.loss_rev)) < 0.05:
+                continue
         a = opt.analyze_configuration(x, spin, detail=True)
         if opt.build_faces(a["wrench_matrix"]) is not None and 0.2 < a["hover_safety_factor"] < 6 and a["hover_ok"]:
             out.append((x, spin, a))
@@ -194,8 +201,12 @@ err_need = err_split = 0
 err_tilt = n_tilt = n_agil = n_contact = 0
 err_minw = n_minw = 0
 optimistic = tight = 0
+losses = []
 for x, spin, a in ds:
     G, mass = a["wrench_matrix"], a["total_mass"]
+    tab = a["limits"]                  # version 3.7: the thrust limits of this design (losses in the other rotors' streams)
+    LO, HI = tab.t_lo, tab.t_fwd
+    losses.append(max(np.max(tab.loss_fwd), np.max(tab.loss_rev)))
     normals, _ = opt.build_faces(G)
     # 1. the job as configured: engine says it fits -> every test wrench must be reachable
     for wf, fixed in job_points(G, mass, normals):
@@ -362,6 +373,9 @@ for x, spin, a in ds:
         err_tilt += (not inside) + outside
         n_tilt += 1
 
+if STREAMS:
+    check("every test design loses thrust in another rotor's stream", min(losses) >= 0.05,
+          f"(largest loss per design {min(losses):.0%} to {max(losses):.0%})")
 check("no test wrench of a passing job is unreachable", optimistic == 0, f"({optimistic} unreachable)")
 if n_minw:
     check("minimum weight (one-way motors): works just above, fails just below", err_minw == 0, f"({n_minw} designs)")

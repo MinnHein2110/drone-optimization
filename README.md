@@ -1,4 +1,4 @@
-# opt.py version 3.6: any fully actuated multirotor, with real motor, propeller and battery data
+# opt.py version 3.7: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
@@ -11,8 +11,9 @@ motors, propellers and batteries for a layout. Version 3.5 takes the parts by th
 APC's own files and your test tables, the sources are compared, and the report says which one is used and how far
 they disagree. Version 3.6 fixes the errors a review found: **CW and CCW were swapped in the exported tables**, the default
 job now keeps 30% spare thrust, max thrust respects the battery's cutoff voltage, and the final refinement is much
-better. Some older designs are no longer valid: re-score them with `--evaluate` (top of `CHANGELOG.md`).
-To score designs with the settings of version 3.5 or 3.0, add `tests/legacy_v35.yaml` or `tests/legacy_v30.yaml`.
+better. Version 3.7 counts the thrust a rotor loses when it sits in another rotor's air stream (`wake.thrust_loss`).
+Some older designs are no longer valid: re-score them with `--evaluate` (top of `CHANGELOG.md`).
+To score designs with the settings of an earlier version, add `tests/legacy_v36.yaml`, `legacy_v35.yaml` or `legacy_v30.yaml`.
 
 ```
 python opt.py                                        # the original 8-rotor omnidirectional drone
@@ -23,8 +24,8 @@ python opt.py --config examples/pythrust_hex13.yaml  # real parts: APC 13x6.5E p
 python parts.py --config examples/pythrust_hex13.yaml --catalog examples/parts_catalog_example.yaml
                                                      # which motor / prop / battery suits that layout
 python lookup.py "APC 13x6.5E"                       # which data a propeller name finds, and how the sources compare
-python tests/run_checks.py                           # all checks (about 4 minutes on 4 cores)
-python tests/run_checks.py --same v3_5/opt.py        # also compare with an earlier version (3.3 to 3.5)
+python tests/run_checks.py                           # all checks (about 5 minutes on 4 cores)
+python tests/run_checks.py --same v3_6/opt.py        # also compare with an earlier version (3.3 to 3.6)
 ```
 
 Needs `numpy scipy numba pyyaml` (and `plotly` for `--plot`). PyThrust is included in `pythrust/`, so nothing else
@@ -82,6 +83,7 @@ top-level `propeller`, `motor`, `arm`, `wake` and `geometry` sections.
 | Drag torque per newton (grows with diameter) | yaw torque | `propeller.drag_torque_coeff` (scaled with diameter if not given) |
 | Wake length, near-field length | airflow rules | `wake.length`, `near_field_length` (scaled with diameter if not given) |
 | Wake contraction (open prop or duct) | airflow rules | `wake.contraction` |
+| Thrust lost in another rotor's stream | every check that uses max thrust | `wake.thrust_loss`; propeller pitch from `propulsion.prop` or `propeller.pitch` |
 | Wake air speed | how much a wake hit counts | from thrust and disc area (`wake.strength_scaling`) |
 | Hover efficiency | power, flight time | `propeller.figure_of_merit`, `motor.efficiency`, or PyThrust's power curve (`propulsion`) |
 | Arm tube | mass, collisions, stiffness | `arm.diameter`, `linear_density`, `wall_thickness`, `youngs_modulus` |
@@ -122,8 +124,13 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 - Hover power is momentum theory unless `propulsion` data is given. With data, it is PyThrust's steady-state
   motor + propeller + battery solution, which PyThrust's authors measured at about 8% on thrust and 7-11% on
   current against UIUC wind-tunnel tests of APC props; the fitted curve opt.py uses is reported with its error.
-  Rotors are treated as isolated: wakes hitting other rotors or the frame are penalized by the layout rules but do
-  not change the thrust or the power. Reverse thrust is a fixed share of the forward thrust; the idle thrust stays typed.
+  The power numbers treat rotors as isolated: a rotor in another rotor's stream needs more power than reported. Reverse thrust is a fixed share of the forward thrust; the idle thrust stays typed.
+- Thrust lost in other rotors' streams (`wash.py`) is an estimate: a jet formula plus a fit to 1140 wind-tunnel runs of
+  4 to 11 inch propellers, tuned to one test of two propellers behind each other. For that case it is within 6% of the
+  test; a second test (two small quadrotors) lost less than the `middle` setting says and fits `low`. No test was found
+  for tilted or crossing streams, reversible rotors and ducted fans; the report says "rough estimate" or "not covered"
+  there. It takes the worst case (every other rotor at full thrust), and it leaves out blocking by the frame, fast
+  flight, the ground and the extra power.
 - The hover check asks whether SOME split of the thrust does the job. A flight controller that only multiplies by the
   exported mixer table reaches less; the report shows how much, and good controllers re-share thrust at a limit.
 - The drag torque is linear in thrust (`c_tau`); PyThrust's torque/thrust drifts a few percent over the thrust range.
@@ -141,7 +148,8 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.6).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.7).
+- `wash.py`: thrust lost in another rotor's air stream (the model, its sources and its limits are at the top of the file).
 - `propulsion.py`: the link to PyThrust (max thrust, drag torque, power curve, response time, flight-time table).
 - `lookup.py`: propeller names (APC, UIUC and your own data, compared), battery labels, motor estimates.
 - `parts.py`: the parts finder.
