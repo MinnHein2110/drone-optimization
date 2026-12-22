@@ -1,4 +1,4 @@
-# opt.py version 3.5: any fully actuated multirotor, with real motor, propeller and battery data
+# opt.py version 3.6: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
@@ -9,8 +9,10 @@ constants, a propeller data file, a battery model), adds the `flight_time` goal,
 motors, propellers and batteries for a layout. Version 3.5 takes the parts by the names printed on them
 (`prop: "APC 13x6.5E"`, `pack: "6S 5000mAh 50C 750g"`): the propeller is found in the UIUC wind-tunnel tests,
 APC's own files and your test tables, the sources are compared, and the report says which one is used and how far
-they disagree (top of `CHANGELOG.md`).
-To score designs exactly as version 3.0 did, add the settings in `tests/legacy_v30.yaml` to your config.
+they disagree. Version 3.6 fixes the errors a review found: **CW and CCW were swapped in the exported tables**, the default
+job now keeps 30% spare thrust, max thrust respects the battery's cutoff voltage, and the final refinement is much
+better. Some older designs are no longer valid: re-score them with `--evaluate` (top of `CHANGELOG.md`).
+To score designs with the settings of version 3.5 or 3.0, add `tests/legacy_v35.yaml` or `tests/legacy_v30.yaml`.
 
 ```
 python opt.py                                        # the original 8-rotor omnidirectional drone
@@ -21,8 +23,8 @@ python opt.py --config examples/pythrust_hex13.yaml  # real parts: APC 13x6.5E p
 python parts.py --config examples/pythrust_hex13.yaml --catalog examples/parts_catalog_example.yaml
                                                      # which motor / prop / battery suits that layout
 python lookup.py "APC 13x6.5E"                       # which data a propeller name finds, and how the sources compare
-python tests/run_checks.py                           # all checks (about 8 minutes)
-python tests/run_checks.py --old old_opt.py          # also reproduce an earlier version (v2 or v3.0)
+python tests/run_checks.py                           # all checks (about 4 minutes on 4 cores)
+python tests/run_checks.py --same v3_5/opt.py        # also compare with an earlier version (3.3 to 3.5)
 ```
 
 Needs `numpy scipy numba pyyaml` (and `plotly` for `--plot`). PyThrust is included in `pythrust/`, so nothing else
@@ -56,6 +58,8 @@ After that it works offline.
 | The heaviest payload that still leaves a hover time | `goal.objective: payload` + `requirements.min_flight_time_min` |
 | Which motor, propeller and battery to buy for a layout | `python parts.py --config ... --catalog my_parts.yaml` |
 | Rotors of one type limited to near-vertical, or to a radius band | that type's `geometry: {tilt_range_deg, radius_min, radius_max}` |
+| More or less spare thrust | `hover_check.weight_margin` (1.3 = 30% to spare); the report says how much weaker the motors may be |
+| A drone with reversible motors and propeller data | `motor.max_thrust_reverse` above 0, `propulsion.reverse_thrust_ratio` (measure it if you can) |
 | Wind or contact force held back | `hover_check.side_force_reserve` |
 | Steering reserve on all three axes at once | `hover_check.torque_reserve_mode: all_axes` |
 | Still flies with any one motor stopped | `requirements.motor_failure` |
@@ -84,6 +88,9 @@ top-level `propeller`, `motor`, `arm`, `wake` and `geometry` sections.
 | Where it may sit and point | search bounds | `geometry.radius_min/max`, `tilt_range_deg` |
 | Response time | reported, URDF | `motor.time_constant`, or from the motor, prop and rotor inertia (`propulsion`) |
 
+Spin: `+` or `+1` is a propeller that turns CCW, `-` or `-1` one that turns CW, seen from the side it pushes towards. That
+is PX4's rule too (positive moment coefficient = CCW).
+
 The run prints a rotor table first, showing the values each type actually gets, including anything
 scaled or derived.
 
@@ -95,9 +102,10 @@ scaled or derived.
 | `<prefix>_mounts.csv` | position, axis, spin, arm length and angles of every rotor (for CAD) |
 | `<prefix>_mixer.csv` | each rotor's force and torque per newton, and its row of the thrust allocation matrix (for the flight-controller mixer) |
 | `<prefix>_best.urdf` | the best design for simulators: mass, inertia, hub, boxes, arms, and one joint per rotor with z along the thrust axis |
-| `<prefix>_config_used.yaml` | the exact settings of the run |
+| `<prefix>_config_used.yaml` | the exact settings of the run, with the command-line values and the seed: `--config` this file repeats it |
 | `<prefix>_propulsion.json` | with propulsion data: PyThrust's numbers for each rotor type (full throttle, curve points, fit) and the battery (flight-time table) |
-| `<prefix>_eval_results.json` | with `--evaluate`: the re-scored designs |
+| `<prefix>_eval_results.json`, `_eval_mounts.csv`, `_eval_mixer.csv` | with `--evaluate`: the re-scored designs and their tables |
+| `<prefix>_results_<date>-<time>.json` | the results of the run before, kept |
 | `<prefix>_parts/` | from `parts.py`: one ready-to-run config per tried combination, opt.py outputs, `parts_ranking.csv` |
 
 The report always lists payload capacity, side force, angular acceleration, contact force (at
@@ -115,7 +123,9 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
   motor + propeller + battery solution, which PyThrust's authors measured at about 8% on thrust and 7-11% on
   current against UIUC wind-tunnel tests of APC props; the fitted curve opt.py uses is reported with its error.
   Rotors are treated as isolated: wakes hitting other rotors or the frame are penalized by the layout rules but do
-  not change the power. Reverse thrust and the idle thrust stay typed numbers.
+  not change the thrust or the power. Reverse thrust is a fixed share of the forward thrust; the idle thrust stays typed.
+- The hover check asks whether SOME split of the thrust does the job. A flight controller that only multiplies by the
+  exported mixer table reaches less; the report shows how much, and good controllers re-share thrust at a limit.
 - The drag torque is linear in thrust (`c_tau`); PyThrust's torque/thrust drifts a few percent over the thrust range.
 - Propeller data sources disagree: for the APC 12-14 inch E props tested in UIUC volume 4, APC's calculated static
   thrust coefficient is 8-13% below the wind-tunnel test and the power for the same thrust 15-18% above; for an
@@ -124,14 +134,14 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
   to another type or the nearest size, with a warning. A battery label gives a generic discharge curve and an
   estimated internal resistance; a measured cell file is better.
 - Boxes are axis-aligned. Arms run straight from the origin to each motor; arm stiffness assumes a round
-  tube clamped at `arm.hub_radius`.
+  tube clamped where it leaves the hub box.
 - Rotor types are assigned to rotors in the config; the search places them but does not choose how many
   of each type to use.
 - `tests/run_checks.py` compares the capability maths with LP solves, not with flight data.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.5).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.6).
 - `propulsion.py`: the link to PyThrust (max thrust, drag torque, power curve, response time, flight-time table).
 - `lookup.py`: propeller names (APC, UIUC and your own data, compared), battery labels, motor estimates.
 - `parts.py`: the parts finder.

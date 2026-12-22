@@ -7,8 +7,9 @@ the motor's constants, this module works them out with PyThrust's steady-state s
 model + a measured or computed propeller table + a battery with voltage sag), once, when the config is loaded:
 
   max thrust     every motor at full throttle together, the battery at battery.max_thrust_charge state of
-                 charge (sagging under the total current), each motor held to its own, its ESC's and the
-                 pack's current limits
+                 charge or at the end of the flight if that is lower (sagging under the total current), each
+                 motor held to its own, its ESC's and the pack's current limits, and the pack kept above its
+                 cutoff voltage (3.6)
   c_tau          least-squares slope of shaft torque against thrust over the thrust range
   power curve    battery-side electrical power P = k T^p fitted over the thrust range (momentum theory is the
                  special case p = 1.5); the fit error is reported
@@ -115,7 +116,8 @@ class Pack:
         self.notes, self.label_mass = [], None
         if bat.get("pack"):          # version 3.5: the label, e.g. "6S 5000mAh 50C 750g"
             parsed = lookup.parse_pack(bat["pack"])
-            kw, self.notes = lookup.pack_cell(parsed, bat.get("cell_resistance"))
+            kw, notes = lookup.pack_cell(parsed, bat.get("cell_resistance"))
+            self.notes = list(notes)
             self.label_mass = parsed["mass_kg"]
             self.pack = RateMapBattery(resistance_factor=float(bat.get("resistance_factor", 1.0)),
                                        capacity_factor=float(bat.get("capacity_factor", 1.0)), **kw)
@@ -129,7 +131,15 @@ class Pack:
                 path, series=int(bat["series"]), parallel=int(bat["parallel"]),
                 resistance_factor=float(bat.get("resistance_factor", 1.0)),
                 capacity_factor=float(bat.get("capacity_factor", 1.0)))
+        self.cutoff_v = 0.0                   # lowest allowed pack voltage under load (0 = none: fixed voltage)
         if self.cell_model:
+            self.cutoff_v = float(self.pack.cutoff_voltage_v) * self.pack.series
+            # version 3.6: the thrust must still be there when the usable charge has been flown out
+            end = max(0.05, 1.0 - self.usable_fraction)
+            if end < self.max_thrust_charge - 1e-9:
+                self.notes.append(f"max thrust is worked out at {100 * end:.0f}% charge, where the flight ends "
+                                  f"(power.usable_fraction), not at {100 * self.max_thrust_charge:.0f}%")
+                self.max_thrust_charge = end
             self.network = BatteryNetwork.single(self.pack)
             p = self.pack
             self.series, self.parallel = p.series, p.parallel
@@ -165,6 +175,8 @@ class Pack:
     def flight_minutes(self, power_w):
         """Minutes of constant-power discharge until the usable share, the cutoff voltage or the current limit."""
         if not self.cell_model:
+            if power_w > self.fixed_v * self.max_current:
+                return 0.0                    # above the pack's current limit (version 3.6)
             return 60.0 * self.energy_wh * self.usable_fraction / power_w if self.energy_wh > 0 else None
         rough_s = 3600.0 * self.energy_wh * self.usable_fraction / max(float(power_w), 1e-9)
         res = self.pack.integrate_power_to_dod(BatteryState(soc=1.0), float(power_w),
@@ -211,9 +223,10 @@ class Unit:
         return self.at(th, voltage, rho), th
 
 
-def solve_bus(units, throttles, pack, soc, rho):
+def solve_bus(units, throttles, pack, soc, rho, extra_w=0.0):
     """
     Every unit at its throttle, all fed by the pack, whose terminal voltage sags with the total current.
+    extra_w: constant power drawn by rotors without propulsion data.
     Returns (bus voltage, {unit name: OperatingPoint}, pack current).
     """
     ocv, r_int = pack.thevenin(soc)
@@ -221,57 +234,68 @@ def solve_bus(units, throttles, pack, soc, rho):
     def points(v):
         return {u.name: u.at(throttles[u.name], v, rho) for u in units}
 
-    def total_current(pts):
-        return sum(u.count * pts[u.name].battery_current_a for u in units)
+    def total_current(pts, v):
+        return sum(u.count * pts[u.name].battery_current_a for u in units) + extra_w / v
 
     if r_int <= 0.0:
         pts = points(ocv)
-        return ocv, pts, total_current(pts)
+        return ocv, pts, total_current(pts, ocv)
 
     def residual(v):
-        return v - (ocv - r_int * total_current(points(v)))
+        return v - (ocv - r_int * total_current(points(v), v))
 
     lo = 0.25 * ocv
     if residual(lo) > 0.0:       # the pack cannot hold even a quarter of its voltage: report there
         pts = points(lo)
-        return lo, pts, total_current(pts)
+        return lo, pts, total_current(pts, lo)
     v = brentq(residual, lo, ocv, xtol=1e-6 * ocv)
     pts = points(v)
-    return v, pts, total_current(pts)
+    return v, pts, total_current(pts, v)
 
 
-def full_throttle(units, pack, rho, soc):
+def full_throttle(units, pack, rho, soc, extra_w=0.0):
     """
-    Every motor at the highest throttle its motor, ESC and the pack allow, all at once.
+    Every motor at the highest throttle its motor, ESC and the pack allow, all at once.  The pack allows its current
+    limit and, since version 3.6, its cutoff voltage: below that the flight-time half of this module already calls
+    the battery empty, so full thrust must not count on it either.
     Returns (bus voltage, {name: point}, {name: throttle}, pack current, {name: what limits it}).
     """
     th = {u.name: 1.0 for u in units}
     limit = {u.name: "full throttle" for u in units}
+
+    def solve(throttles):
+        return solve_bus(units, throttles, pack, soc, rho, extra_w)
+
+    def turn_down(excess, why):
+        """Scale every throttle by the largest common factor for which excess <= 0."""
+        base = dict(th)
+        if excess(solve({k: 0.02 * b for k, b in base.items()})) > 0.0:
+            raise ValueError(f"the battery ({pack.name}) cannot feed these rotors at {100 * soc:.0f}% charge even near "
+                             f"zero throttle ({why}): use a bigger pack or fewer / smaller rotors")
+        f = brentq(lambda f: excess(solve({k: f * b for k, b in base.items()})), 0.02, 1.0, xtol=1e-6)
+        return {k: f * b for k, b in base.items()}, {k: why for k in limit}
+
     for _ in range(4):
         changed = False
         for u in units:
-            v, pts, _ = solve_bus(units, th, pack, soc, rho)
+            v, pts, _ = solve(th)
             if pts[u.name].motor_current_a > u.i_limit * (1.0 + 1e-6):
                 def over(s, u=u):
                     trial = dict(th)
                     trial[u.name] = s
-                    return solve_bus(units, trial, pack, soc, rho)[1][u.name].motor_current_a - u.i_limit
+                    return solve(trial)[1][u.name].motor_current_a - u.i_limit
                 th[u.name] = brentq(over, 0.02, th[u.name], xtol=1e-6)
                 limit[u.name] = "motor current limit" if u.motor.current_max_a <= u.i_limit else "ESC current limit"
                 changed = True
-        v, pts, i_pack = solve_bus(units, th, pack, soc, rho)
-        if i_pack > pack.max_current * (1.0 + 1e-6):
-            base = dict(th)
-
-            def pack_over(s):
-                return solve_bus(units, {k: s * b for k, b in base.items()}, pack, soc, rho)[2] - pack.max_current
-            s = brentq(pack_over, 0.02, 1.0, xtol=1e-6)
-            th = {k: s * b for k, b in base.items()}
-            limit = {k: "battery current limit" for k in limit}
+        if solve(th)[2] > pack.max_current * (1.0 + 1e-6):
+            th, limit = turn_down(lambda r: r[2] - pack.max_current, "battery current limit")
+            changed = True
+        if solve(th)[0] < pack.cutoff_v * (1.0 - 1e-6):
+            th, limit = turn_down(lambda r: pack.cutoff_v - r[0], "battery cutoff voltage")
             changed = True
         if not changed:
             break
-    v, pts, i_pack = solve_bus(units, th, pack, soc, rho)
+    v, pts, i_pack = solve(th)
     return v, pts, th, i_pack, limit
 
 
@@ -299,11 +323,12 @@ def fit_power_curve(T, P):
 # -----------------------------------------------------------------------------
 # What opt.py needs
 # -----------------------------------------------------------------------------
-def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir="."):
+def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=".", typed_power_w=0.0):
     """
     types:   {name: dict(propulsion=..., D_prop, m_prop, m_motor, D_motor)} of the rotor types that have a
              propeller data file
-    counts:  {name: number of rotors of that type} for EVERY type on the drone (all of them load the pack)
+    counts:  {name: number of rotors of that type} for EVERY type on the drone
+    typed_power_w: electrical power [W] of all rotors WITHOUT propulsion data at their full thrust; it loads the pack
     hover_weight_n: rough weight [N] (boxes + rotors) for the time constant and the report
 
     Returns a JSON-friendly dict: per type T_fwd, c_tau, k_pow, p_pow, fit error, time constant, full-throttle
@@ -333,7 +358,15 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
 
     if units:
         # 1. max thrust: everything at full throttle together, the pack at max_thrust_charge
-        v_full, pts, th, i_pack, limit = full_throttle(units, pack, rho, pack.max_thrust_charge)
+        v_full, pts, th, i_pack, limit = full_throttle(units, pack, rho, pack.max_thrust_charge, typed_power_w)
+        if typed_power_w > 0.0:
+            pack.notes.append(f"the rotors without propulsion data load the pack with {typed_power_w:.0f} W at full "
+                              "thrust (momentum theory from their typed numbers)")
+        if "battery cutoff voltage" in limit.values():
+            guess = " The cell resistance is an estimate from the capacity: a measured battery.cell_resistance may " \
+                    "change this a lot." if battery_cfg.get("pack") and battery_cfg.get("cell_resistance") is None else ""
+            pack.notes.append(f"max thrust is held back by the battery: with every motor at full throttle it would sag "
+                              f"below its cutoff ({pack.cutoff_v / pack.series:g} V per cell).{guess}")
         out["pack"]["full_throttle_current"] = i_pack
         out["pack"]["full_throttle_voltage"] = v_full
         n_all = sum(counts.values())
@@ -384,6 +417,10 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
                     info["warnings"].append(
                         f"full throttle ({fp.rpm:.0f} rpm) is above the fastest speed in the data "
                         f"({levels[-1]:.0f} rpm): the coefficients there are held at that speed's values")
+                if hov is not None and hov[0].rpm > 1.02 * levels[-1]:
+                    info["warnings"].append(
+                        f"even hover ({hov[0].rpm:.0f} rpm) is above the fastest speed in the data ({levels[-1]:.0f} rpm): "
+                        "hover power and flight time are extrapolated too; use your own thrust test (prop_data_dir)")
             out["types"][u.name] = dict(
                 T_fwd=float(T_fwd), c_tau=c_tau, k_pow=k, p_pow=float(p_exp), c0_pow=c0, fit_error=fit_err,
                 time_constant=tau, inertia=u.inertia, prop_diameter=u.prop.diameter_m,

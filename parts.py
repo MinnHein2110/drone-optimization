@@ -1,5 +1,5 @@
 """
-Parts finder (version 3.5): which motor, propeller and battery suit a drone that opt.py has laid out.
+Parts finder (version 3.6): which motor, propeller and battery suit a drone that opt.py has laid out.
 
 opt.py works out WHERE the rotors go for given parts.  This script works the other way round: for a design that opt.py
 found, it tries every combination of the motors, propellers and batteries in a catalog file and ranks them.
@@ -11,12 +11,13 @@ found, it tries every combination of the motors, propellers and batteries in a c
 1. Screen (every combination, seconds each, PyThrust only).  The saved design needs some max thrust per rotor of the
    chosen type: its own max thrust x (new mass / old mass) / its hover safety factor.  A combination whose motors,
    with every motor at full throttle and the pack at battery.max_thrust_charge (sag, current limits), cannot reach
-   that is dropped.  The rest get an estimated hover time: the saved upright hover thrusts scaled with the new mass,
-   PyThrust's power curve, and the battery model.  (On a drone with several rotor types only the chosen type's power
+   that is dropped.  The rest get an estimated hover time: the saved hover thrusts (every attitude opt.py scores,
+   reversed rotors with power.reverse_power_factor) scaled with the new mass, PyThrust's power curve, and the
+   battery model.  (On a drone with several rotor types only the chosen type's power
    is counted here; the exact check below counts everything.)
 2. Exact check (the best --check combinations).  opt.py re-scores the saved design with each combination
    (opt.py --evaluate): every rule, the hover check, hover power and flight time, with the new masses, prop size
-   (collisions, wakes) and battery.
+   (collisions, wakes) and battery.  When none of them is valid, it goes on down the list until one is.
 3. New layouts (--search K).  A different propeller or a heavier battery may want a different layout, so opt.py
    searches again with each of the best K combinations.  With --rounds R, the winner's new layout is screened again
    until the winner stays the same (2 or 3 rounds are usually enough).
@@ -26,7 +27,8 @@ outputs, and parts_ranking.csv / parts_ranking.json.
 
 Catalog file (YAML; paths relative to the catalog file):
 
-    motors:                                    # resistance / no_load_current may be left out (estimated)
+    motors:                                    # resistance / no_load_current may be left out (estimated from
+                                               # max_current and rated_voltage, e.g. 22.2)
       - {name: "MN4014 400Kv", kv: 400, resistance: 0.11, no_load_current: 0.6, max_current: 30, mass: 0.15}
       - {name: "my motor", motor_file: motors/my_motor.qprop, max_current: 25, mass: 0.12}
     props:                                     # the name on the propeller (looked up, see lookup.py) or a data file
@@ -193,9 +195,36 @@ def old_battery_mass(cfg):
     return m
 
 
-def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix):
+WAKE_DEFAULTS = {"length": 0.25, "near_field_length": 0.06, "hub_near_field_length": 0.15}   # as in opt.py
+
+
+def scale_wake(c, rtype, ratio):
+    """
+    Wake lengths typed for the old propeller, scaled to the new one (version 3.6).  opt.py itself scales lengths left at
+    their default, lengths with a given wake.reference_diameter, and those a rotor type inherits.
+    """
+    if not (c.get("rotors") or {}).get("similarity_scaling", True) or abs(ratio - 1.0) < 1e-9:
+        return
+    if rtype != BASE_TYPE:
+        wake = (((c.get("rotor_types") or {}).get(rtype) or {}).get("wake")) or {}
+        for k in WAKE_DEFAULTS:
+            if wake.get(k) is not None:
+                wake[k] = float(wake[k]) * ratio
+        return
+    wake = c.setdefault("wake", {}) or {}
+    ref = wake.get("reference_diameter", "auto")
+    for k, default in WAKE_DEFAULTS.items():
+        v = float(wake.get(k, default))
+        if ref == "main" or (ref == "auto" and v != default):
+            wake[k] = v * ratio
+    c["wake"] = wake
+
+
+def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix, old_diameter=None):
     """The user's config with one combination put in (all paths absolute)."""
     c = copy.deepcopy(base_cfg)
+    if old_diameter:
+        scale_wake(c, rtype, float(prop["diameter"]) / float(old_diameter))
     # existing relative paths keep pointing at the same files
     for sec in [c.get("propulsion") or {}] + [(t or {}).get("propulsion") or {} for t in (c.get("rotor_types") or {}).values()]:
         for k in ("prop_file", "motor_file", "prop_data_dir"):
@@ -227,7 +256,7 @@ def combo_config(base_cfg, cfg_dir, rtype, motor, prop, bat, esc, prefix):
     pu.update(prop=prop.get("prop"), prop_file=prop.get("file"), motor_file=motor.get("motor_file"),
               motor_kv=motor.get("kv"),
               motor_resistance=motor.get("resistance"), motor_no_load_current=motor.get("no_load_current"),
-              motor_max_current=motor.get("max_current"),
+              motor_max_current=motor.get("max_current"), motor_rated_voltage=motor.get("rated_voltage"),
               esc_resistance=float(esc.get("resistance", motor.get("esc_resistance", 0.0)) or 0.0),
               esc_max_current=esc.get("max_current", motor.get("esc_max_current")))
     if prop.get("prop"):
@@ -257,7 +286,22 @@ def type_settings(cfg, rtype):
     return out
 
 
-def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc):
+def rate_motors(motors, batteries, power_cfg):
+    """
+    A motor's resistance is a property of the motor, so an estimated one must not change with the battery it is tried
+    with: every motor without resistance or rated_voltage gets the highest pack voltage of the catalog (version 3.6).
+    """
+    todo = [m for m in motors if m.get("resistance") is None and not m.get("motor_file") and m.get("rated_voltage") is None]
+    if not todo:
+        return
+    volts = max(prop_mod.Pack(battery_block(b)[0], {**power_cfg, **battery_block(b)[1]}).nominal_voltage for b in batteries)
+    for m in todo:
+        m["rated_voltage"] = float(volts)
+    print(f"  motor resistance estimated for {len(todo)} motor(s) as if made for {volts:.1f} V, the highest battery in the "
+          "catalog; give resistance (data sheet) or rated_voltage for better numbers")
+
+
+def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc, old_battery=None):
     rows = record["rotors"]
     idx = [i for i, r in enumerate(rows) if r["type"] == rtype]
     if not idx:
@@ -277,10 +321,16 @@ def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc):
         ts = type_settings(base_cfg, rtype)
         rotor_mass_old = float(ts["propeller"].get("mass", 0.02)) + float(ts["motor"].get("mass", 0.08))
     bat_old = float(record.get("battery_mass_kg", old_battery_mass(base_cfg)))
+    if old_battery is not None:
+        bat_old = float(old_battery)
     t_fwd_old = float(rows[idx[0]]["thrust_max_N"])
-    thrusts = record.get("upright_hover_thrusts_N")
+    D_old = float(rows[idx[0]].get("prop_diameter_m") or 0.0) or None
+    thrusts = record.get("hover_thrusts_N")            # one row per hover attitude (3.6); older files: upright only
+    if thrusts is None and record.get("upright_hover_thrusts_N") is not None:
+        thrusts = [record["upright_hover_thrusts_N"]]
     power_cfg = {"usable_fraction": 0.8, "battery_wh": 0.0, "avionics_w": 5.0, **(base_cfg.get("power") or {})}
     rho = float(power_cfg.get("air_density", 1.225))
+    rev_factor = float(power_cfg.get("reverse_power_factor", 1.5))
     gravity = float((base_cfg.get("hover_check") or {}).get("gravity", 9.81))
     ts = type_settings(base_cfg, rtype)
     D_motor = float(ts["motor"].get("diameter", 0.05))
@@ -294,17 +344,14 @@ def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc):
         t_req = t_fwd_old * (m_new / m_old) / s_old
         row = dict(combo=name, motor=mo["name"], prop=pr["name"], battery=ba["name"], prop_diameter_m=pr["diameter"],
                    mass_kg=m_new, battery_mass_kg=bat_mass, required_max_thrust_N=t_req)
-        p = dict(prop=pr.get("prop"), prop_source=pr.get("source", "auto"), prop_strict=bool(pr.get("strict")),
-                 prop_data_dir=pr.get("prop_data_dir"), prop_file=pr.get("file"),
-                 motor_file=mo.get("motor_file"), motor_kv=mo.get("kv"),
-                 motor_resistance=mo.get("resistance"), motor_no_load_current=mo.get("no_load_current"),
-                 motor_max_current=mo.get("max_current"),
-                 esc_resistance=float(esc.get("resistance", 0.0) or 0.0), esc_max_current=esc.get("max_current"),
-                 rotor_inertia=None)
         try:
+            # the same settings as in the exact check below (battery charge and ageing, ESC, prop data folder, ...)
+            c = combo_config(base_cfg, cfg_dir, rtype, mo, pr, ba, esc, "screen", D_old)
+            p = type_settings(c, rtype)["propulsion"]
+            bat_cfg = {"series": 4, "parallel": 1, **c["battery"]}
             d = prop_mod.derive({rtype: dict(propulsion=p, D_prop=pr["diameter"], m_prop=float(pr["mass"]),
                                              m_motor=float(mo["mass"]), D_motor=float(mo.get("diameter", D_motor)))},
-                                counts, sec, {**power_cfg, **pw_over}, rho, m_new * gravity, os.getcwd())
+                                counts, bat_cfg, {**power_cfg, **pw_over}, rho, m_new * gravity, os.getcwd())
         except Exception as e:     # a combination PyThrust cannot solve (e.g. the motor cannot turn the prop)
             row.update(status=f"no operating point ({e})")
             out.append(row)
@@ -319,8 +366,11 @@ def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc):
             continue
         est_p = None
         if thrusts is not None:
-            T = np.abs(np.asarray(thrusts, float)[idx]) * m_new / m_old
-            est_p = float(np.sum(t["c0_pow"] + t["k_pow"] * T ** t["p_pow"])) + float(power_cfg["avionics_w"])
+            T = np.asarray(thrusts, float)[:, idx] * m_new / m_old
+            factor = np.where(T < 0.0, rev_factor, 1.0)
+            T = np.abs(T)
+            watts = np.sum(t["c0_pow"] + factor * t["k_pow"] * T ** t["p_pow"], axis=1)
+            est_p = float(np.mean(watts)) + float(power_cfg["avionics_w"])
             if t["T_fwd"] < np.max(T) / 0.95:
                 row.update(status="hover thrust too close to full throttle")
                 out.append(row)
@@ -364,15 +414,40 @@ def best_record(path):
 def exact_numbers(rec):
     pw = rec.get("hover_power_W") or {}
     return dict(feasible=bool(rec["feasible"]), mass_kg=rec["total_mass_kg"], hover_safety_factor=rec["hover_safety_factor"],
-                hover_power_W=pw.get("mean"), flight_min=rec.get("hover_time_min"), goal_value=rec.get("goal_value"),
+                hover_power_W=pw.get("mean"), flight_min=rec.get("hover_time_min"), goal=rec.get("goal"),
+                goal_value=rec.get("goal_value"), max_tip_radius_m=rec.get("max_tip_radius_m"),
                 payload_kg=rec.get("payload_capacity_kg"))
+
+
+def goal_rank(goal):
+    """
+    Ranking by the config's goal, in real units.  opt.py divides efficiency, flight time, compactness and payload by
+    numbers that depend on the parts, so its goal value cannot be compared between combinations (version 3.6).
+    """
+    def flight(r):
+        return r.get("flight_min") or r.get("est_flight_min") or 0.0
+
+    def key(r):
+        exact = "goal_value" in r
+        if goal == "flight_time":
+            return flight(r)
+        if goal == "efficiency":
+            return -(r.get("hover_power_W") or r.get("est_hover_power_W") or 1e9)
+        if goal == "compact":
+            return -(r.get("max_tip_radius_m") or r.get("prop_diameter_m") or 1e9)
+        if goal == "payload" and exact:
+            return r.get("payload_kg") or 0.0
+        if goal == "payload":
+            return (r.get("thrust_reserve") or 0.0) * (r.get("mass_kg") or 0.0)
+        return (r.get("goal_value") or 0.0) if exact else (r.get("thrust_reserve") or 0.0)
+    return key
 
 
 RANK_KEYS = {
     "flight_time": lambda r: (r.get("flight_min") or r.get("est_flight_min") or 0.0),
     "mass": lambda r: -(r.get("mass_kg") or 1e9),
     "margin": lambda r: (r.get("hover_safety_factor") or r.get("thrust_reserve") or 0.0),
-    "goal": lambda r: (r.get("goal_value") or 0.0),
+    "goal": None,                         # goal_rank(the config's goal)
 }
 
 
@@ -382,11 +457,13 @@ def main():
     ap.add_argument("--catalog", required=True, help="motors, props and batteries to try (YAML or JSON)")
     ap.add_argument("--results", help="opt.py results file with the design (default: <output.prefix>_results.json)")
     ap.add_argument("--type", default=None, help="rotor type to choose parts for (default: the only type, or 'base')")
-    ap.add_argument("--check", type=int, default=8, help="combinations re-scored exactly with opt.py (default 8)")
+    ap.add_argument("--check", type=int, default=8, help="combinations re-scored exactly with opt.py (default 8; more if none of them is valid)")
     ap.add_argument("--search", type=int, default=0, help="best combinations to give a new layout (full opt.py search)")
     ap.add_argument("--rounds", type=int, default=1, help="screen + search rounds until the winner stays (with --search)")
     ap.add_argument("--rank", choices=sorted(RANK_KEYS), default="flight_time",
-                    help="what decides the ranking (default flight_time; 'goal' = the config's goal)")
+                    help="what decides the ranking (default flight_time; 'goal' = the config's goal, in real units)")
+    ap.add_argument("--old-battery-mass", type=float, default=None, metavar="KG",
+                    help="weight of the battery that is now inside hub.mass; it is taken out before a new one goes in")
     ap.add_argument("--fast", action="store_true", help="pass --fast to the opt.py searches")
     ap.add_argument("--seed", type=int, default=None, help="pass --seed to the opt.py searches")
     args = ap.parse_args()
@@ -408,7 +485,20 @@ def main():
         rtype = types[0] if types else BASE_TYPE
     work = os.path.join(cfg_dir, f"{prefix}_parts")
     os.makedirs(work, exist_ok=True)
-    rank = RANK_KEYS[args.rank]
+    rank = RANK_KEYS[args.rank] or goal_rank(str((base_cfg.get("goal") or {}).get("objective", "balance")))
+    old_battery = args.old_battery_mass
+    if old_battery is not None:
+        hub = base_cfg.setdefault("hub", {})
+        if old_battery_mass(base_cfg) > 0:
+            raise ValueError("--old-battery-mass is for a battery that is part of hub.mass, but this config already lists "
+                             "its battery separately (battery.mass, cell_mass or the weight on battery.pack)")
+        if not 0.0 <= old_battery < float(hub.get("mass", 1.0)):
+            raise ValueError(f"--old-battery-mass must be between 0 and hub.mass ({float(hub.get('mass', 1.0)):g} kg)")
+        hub["mass"] = float(hub.get("mass", 1.0)) - old_battery
+    elif old_battery_mass(base_cfg) == 0.0 and any(battery_block(b)[2] > 0 for b in batteries):
+        print("WARNING: this config lists no battery weight, so the old battery is probably part of hub.mass, and every new "
+              "battery is added ON TOP of it. Give its weight with --old-battery-mass KG (0 = there is none in hub.mass).")
+    rate_motors(motors, batteries, {"usable_fraction": 0.8, "battery_wh": 0.0, **(base_cfg.get("power") or {})})
     print(f"{len(motors)} motors x {len(props)} props x {len(batteries)} batteries = "
           f"{len(motors) * len(props) * len(batteries)} combinations for rotor type '{rtype}'")
 
@@ -421,21 +511,28 @@ def main():
     for rnd in range(1, max(1, args.rounds) + 1):
         print(f"\n=== Round {rnd}: screening with the design in {cur_results}")
         record = best_record(cur_results)
-        rows = screen(cur_cfg, cur_dir, rtype, record, motors, props, batteries, esc)
+        old_d = next((r.get("prop_diameter_m") for r in record["rotors"] if r["type"] == rtype), None)
+        rows = screen(cur_cfg, cur_dir, rtype, record, motors, props, batteries, esc, old_battery if rnd == 1 else None)
         ok_rows = sorted([r for r in rows if r["status"] == "ok"], key=rank, reverse=True)
         print(f"  {len(ok_rows)} of {len(rows)} combinations pass the screen")
 
         # 2. exact check of the saved design with the best combinations
-        for j, r in enumerate(ok_rows[:max(0, args.check)]):
+        found, wanted = 0, max(1, args.search)
+        for j, r in enumerate(ok_rows):
+            if j >= max(0, args.check) and (found >= wanted or args.check <= 0):
+                break
+            if j == args.check:
+                print(f"  {found} of the best {args.check} are valid: going on down the list")
             tag = f"r{rnd}_c{j + 1}"
             mo, pr, ba = lookup[r["combo"]]
-            c = combo_config(cur_cfg, cur_dir, rtype, mo, pr, ba, esc, os.path.join(work, tag))
+            c = combo_config(cur_cfg, cur_dir, rtype, mo, pr, ba, esc, os.path.join(work, tag), old_d)
             path = os.path.join(work, tag + ".yaml")
             save_config(c, path)
             r["config"] = path
             if run_opt(path, ["--evaluate", cur_results], os.path.join(work, tag + "_evaluate.log")):
                 r.update({k: v for k, v in exact_numbers(best_record(os.path.join(work, tag + "_eval_results.json"))).items()})
                 r["checked"] = "exact (saved layout)"
+                found += int(r["feasible"])
                 print(f"  checked {r['combo']}: " + ("VALID" if r["feasible"] else "breaks a rule")
                       + (f", {r['flight_min']:.1f} min" if r.get("flight_min") else ""))
             else:
@@ -450,7 +547,7 @@ def main():
             for j, r in enumerate(pool):
                 tag = f"r{rnd}_s{j + 1}"
                 mo, pr, ba = lookup[r["combo"]]
-                c = combo_config(cur_cfg, cur_dir, rtype, mo, pr, ba, esc, os.path.join(work, tag))
+                c = combo_config(cur_cfg, cur_dir, rtype, mo, pr, ba, esc, os.path.join(work, tag), old_d)
                 path = os.path.join(work, tag + ".yaml")
                 save_config(c, path)
                 extra = (["--fast"] if args.fast else []) + ([] if args.seed is None else ["--seed", str(args.seed)])

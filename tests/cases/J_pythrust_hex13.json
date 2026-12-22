@@ -75,7 +75,7 @@
   "min_flight_time_min": 20
  },
  "power": {
-  "usable_fraction": 0.85,
+  "usable_fraction": 0.7,
   "avionics_w": 8
  },
  "wake": {
