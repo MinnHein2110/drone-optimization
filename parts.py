@@ -343,6 +343,7 @@ def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc, old_
     t_fwd_old = float(rows[idx[0]]["thrust_max_N"])
     D_old = float(rows[idx[0]].get("prop_diameter_m") or 0.0) or None
     thrusts = record.get("hover_thrusts_N")            # one row per hover attitude (3.6); older files: upright only
+    timed = record.get("best_hover_thrusts_N")         # version 3.9: the side whose power gives the flight time
     if thrusts is None and record.get("upright_hover_thrusts_N") is not None:
         thrusts = [record["upright_hover_thrusts_N"]]
     power_cfg = {"usable_fraction": 0.8, "battery_wh": 0.0, "avionics_w": 5.0, **(base_cfg.get("power") or {})}
@@ -386,11 +387,11 @@ def screen(base_cfg, cfg_dir, rtype, record, motors, props, batteries, esc, old_
             continue
         est_p = None
         if thrusts is not None:
-            T = np.asarray(thrusts, float)[:, idx] * m_new / m_old
+            T = np.asarray(thrusts if timed is None else [timed] + list(thrusts), float)[:, idx] * m_new / m_old
             factor = np.where(T < 0.0, rev_factor, 1.0)
             T = np.abs(T)
             watts = np.sum(t["c0_pow"] + factor * t["k_pow"] * T ** t["p_pow"], axis=1)
-            est_p = float(np.mean(watts)) + float(power_cfg["avionics_w"])
+            est_p = float(np.mean(watts) if timed is None else watts[0]) + float(power_cfg["avionics_w"])
             if t["T_fwd"] < np.max(T) / 0.95:
                 row.update(status="hover thrust too close to full throttle")
                 out.append(row)
@@ -434,7 +435,7 @@ def best_record(path):
 def exact_numbers(rec):
     pw = rec.get("hover_power_W") or {}
     return dict(battery_pack=rec.get("battery_pack"), battery_mass_kg=rec.get("battery_mass_kg"), feasible=bool(rec["feasible"]), mass_kg=rec["total_mass_kg"], hover_safety_factor=rec["hover_safety_factor"],
-                hover_power_W=pw.get("mean"), flight_min=rec.get("hover_time_min"), goal=rec.get("goal"),
+                hover_power_W=pw.get("used", pw.get("mean")), flight_min=rec.get("hover_time_min"), goal=rec.get("goal"),
                 goal_value=rec.get("goal_value"), max_tip_radius_m=rec.get("max_tip_radius_m"),
                 payload_kg=rec.get("payload_capacity_kg"))
 

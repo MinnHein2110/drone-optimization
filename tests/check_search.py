@@ -114,7 +114,7 @@ BAD = [("penalties.overlap", -1), ("penalties.baseline", 0), ("penalties.constra
        ("search.mutation", [0.9, 0.3]), ("geometry.radius_max", 25), ("propeller.diameter", 12.7), ("hub.mass", float("nan")),
        ("hover_check.weight_margin", "a lot"), ("output.plot", "yes please"), ("arm.hub_radius", 0.3), ("wake.max_single_hit", -0.1),
        ("search.polish", "magic"), ("propulsion.reverse_thrust_ratio", 1.4), ("wake.reference_diameter", "big"),
-       ("rotors.colour", 1)]
+       ("rotors.colour", 1), ("power.hover_attitude", "sideways")]
 
 
 def refused(path, value):

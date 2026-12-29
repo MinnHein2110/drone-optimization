@@ -195,7 +195,12 @@ ds = designs(6)
 check("found test designs that pass the hover job", len(ds) >= 3, f"({len(ds)})")
 zero_inside = bool(np.all(LO <= 0))
 err_s = err_r = err_p = err_side = err_fail = err_pow = 0.0
-err_faces = err_newton = err_clear = 0.0
+err_faces = err_newton = err_clear = err_attitude = 0.0
+sides = 0
+_i = np.arange(500)
+_z, _a = 1.0 - (2 * _i + 1.0) / 500, _i * np.pi * (3.0 - 5.0 ** 0.5)
+DIRS = np.column_stack((np.sqrt(1 - _z * _z) * np.cos(_a), np.sqrt(1 - _z * _z) * np.sin(_a), _z))
+DIRS = DIRS[DIRS @ UP >= np.cos(CAP) - 1e-12]
 err_agil = err_contact = err_lever = 0.0
 err_need = err_split = 0
 err_tilt = n_tilt = n_agil = n_contact = 0
@@ -295,6 +300,21 @@ for x, spin, a in ds:
             err_newton = max(err_newton, 1.0)
         elif Tn is not None:
             err_newton = max(err_newton, (Pn - Ps) / Ps)
+    # 9b. the cheapest hover side = the best of many directions, one by one (version 3.9), also with an off-centre payload
+    if CAP > np.pi / 2 - 1e-9 and sides < 12:
+        for mp, lever in ((0.0, None), (0.3, np.array([0.04, -0.03, 0.05]))):
+            got = opt.best_side(G, mass, tab, mp, lever)
+            each = []
+            for d in DIRS:
+                w = np.concatenate(((mass + mp) * opt.GRAVITY * d, np.zeros(3) if lever is None else mp * opt.GRAVITY * np.cross(lever, d)))
+                each.append(opt.min_power_split(G, w, LO, HI, tab.k_fwd, tab.k_rev, p_pow=tab.p_pow, offset=tab.power_offset)[1])
+            if np.isfinite(min(each)):
+                sides += 1
+                err_attitude = max(err_attitude, 1.0 if got is None else got[0] / min(each) - 1.0)
+                if got is not None:               # and the thrusts really hold the drone still on that side
+                    F = (mass + mp) * opt.GRAVITY * got[1]
+                    w = np.concatenate((F, np.zeros(3) if lever is None else mp * opt.GRAVITY * np.cross(lever, got[1])))
+                    err_attitude = max(err_attitude, float(np.max(np.abs(G @ got[2] - w))) / np.linalg.norm(F))
     # 10. refined clearance never above the true gap (closest points found by long alternating projection)
     r_, u_ = opt.get_vectors(x)
     pp = r_ + tab.offset_prop * u_
@@ -388,6 +408,8 @@ if ds and ds[0][2]["motor_failure"] is not None and zero_inside:
     check("one-motor-out safety factors = LP ray shooting", err_fail < 1e-6, f"(max rel. error {err_fail:.1e})")
 check("hover power = general convex solver", err_pow < 2e-3, f"(max rel. error {err_pow:.1e})")
 check("compiled face directions = SVD face directions", err_faces < 1e-9, f"(max rel. difference {err_faces:.1e})")
+if sides:
+    check("cheapest hover side: no other direction is cheaper (500 tried one by one)", err_attitude < 1e-3, f"({sides} cases, worst {100 * err_attitude:.3f}%)")
 check("compiled power solver matches SLSQP (never more than 1e-6 worse)", err_newton < 1e-6, f"(max rel. excess {err_newton:.1e})")
 check("motor strength needed: enough just above, too little just below", err_need == 0)
 check("least-squares table alone: verdict = trying it on the test wrenches", err_split == 0)

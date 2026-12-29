@@ -9,3 +9,5 @@ wake:
   thrust_loss: off                # rotors lose no thrust in each other's air streams (version 3.7)
 search:
   polish: cobyla
+power:
+  hover_attitude: average         # hover time is the average of six directions, not the best one (version 3.9)

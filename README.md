@@ -1,4 +1,4 @@
-# opt.py version 3.8.1: any fully actuated multirotor, with real motor, propeller and battery data
+# opt.py version 3.9: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
@@ -13,8 +13,9 @@ they disagree. Version 3.6 fixes the errors a review found: **CW and CCW were sw
 job now keeps 30% spare thrust, max thrust respects the battery's cutoff voltage, and the final refinement is much
 better. Version 3.7 counts the thrust a rotor loses when it sits in another rotor's air stream (`wake.thrust_loss`).
 Version 3.8 picks the battery from the motor data and sizes the centre hub around it (`battery.pack: auto`, see below).
+Version 3.9 times a drone for every angle on its cheapest hover side, not on the average of six (`power.hover_attitude`).
 Some older designs are no longer valid: re-score them with `--evaluate` (top of `CHANGELOG.md`).
-To score designs with the settings of an earlier version, add `tests/legacy_v36.yaml`, `legacy_v35.yaml` or `legacy_v30.yaml`.
+To score designs with the settings of an earlier version, add `tests/legacy_v38.yaml`, `legacy_v36.yaml`, `legacy_v35.yaml` or `legacy_v30.yaml`.
 
 ```
 python opt.py                                        # the original 8-rotor omnidirectional drone
@@ -61,6 +62,7 @@ After that it works offline.
 | Power and thrust from the motor maker's test table | `propulsion.thrust_table` (CSV) |
 | A battery with voltage sag, a cutoff voltage and a current limit | `battery.pack`, or `battery.cell_file`, `series`, `parallel` (its mass goes into the hub) |
 | The longest hover on the battery | `goal.objective: flight_time` |
+| Hover time as an average over the sides instead of on the best side | `power.hover_attitude: average` |
 | The heaviest payload that still leaves a hover time | `goal.objective: payload` + `requirements.min_flight_time_min` |
 | Which motor, propeller and battery to buy for a layout | `python parts.py --config ... --catalog my_parts.yaml` |
 | Rotors of one type limited to near-vertical, or to a radius band | that type's `geometry: {tilt_range_deg, radius_min, radius_max}` |
@@ -101,7 +103,7 @@ What the numbers are worth:
   resistance and a propeller name gave 6% to 37% too little power and 1.3 to 1.7 times too much full-throttle thrust. Typed
   efficiencies (`power.figure_of_merit` x `motor_efficiency`, 0.52 in the example) are 1.3 to 1.8 times too good for 5-inch propellers.
 - **3D (symmetric) propellers** need roughly 40% more power than normal ones for the same thrust. The table of a normal
-  propeller does not know that: 5.0 minutes becomes about 4.2.
+  propeller does not know that: on the best side 7.7 minutes becomes about 5.6.
 - **A flight-time job up to a tilt limit below 90 degrees** counts the power while standing upright. Holding the tilt costs more.
 - **Pack resistance** decides how strong small packs are. Four packs have values from an independent bench
   (https://batt.rotorama.cz/en). Other LiPo packs labelled 100C or more get 8 mOhm Ah / capacity, typical of the 16 race packs
@@ -190,7 +192,7 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.8.1).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.9).
 - `autosize.py`, `data/battery_packs.csv`: the automatic battery and hub, and the list of real packs (add your own rows).
 - `wash.py`: thrust lost in another rotor's air stream (the model, its sources and its limits are at the top of the file).
 - `propulsion.py`: the link to PyThrust (max thrust, drag torque, power curve, response time, flight-time table).

@@ -40,7 +40,7 @@ for x, s in designs:
     if isinstance(pw, dict):                     # dicts are skipped by the comparison: flatten the power numbers
         for k in ("upright", "mean", "best", "worst", "flight_time_min"):
             row["power_" + k] = pw.get(k)
-        row["power_thrusts"] = np.asarray(pw["upright_thrusts"])
+        row["power_thrusts"] = None if pw.get("upright_thrusts") is None else np.asarray(pw["upright_thrusts"])
     rows.append(row)
 with open(out_path, "wb") as fh:
     pickle.dump(rows, fh)

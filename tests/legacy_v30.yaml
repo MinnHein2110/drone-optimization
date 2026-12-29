@@ -15,3 +15,5 @@ wake:
   thrust_loss: off                # rotors lose no thrust in each other's air streams (they do since 3.7)
 search:
   polish: powell
+power:
+  hover_attitude: average         # hover time is the average of six directions, not the best one (version 3.9)

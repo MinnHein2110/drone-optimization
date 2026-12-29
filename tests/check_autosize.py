@@ -166,7 +166,7 @@ except ValueError:
 # --- 5. the same layout scored by opt.py ----------------------------------------------------------------------------------
 best = opt.AUTO["best"]
 a = opt.analyze_configuration(raw, lay.spin, detail=True)
-own = dict(mass=a["total_mass"], power=a["power"]["mean"], minutes=a["power"]["flight_time_min"],
+own = dict(mass=a["total_mass"], power=a["power"]["used"], minutes=a["power"]["flight_time_min"],
            strength=a["hover_min_force"] / (a["total_mass"] * 9.81))
 est = dict(mass=best["mass"], power=best["power"], minutes=best["minutes"], strength=best["reach"])
 off = {k: est[k] / own[k] - 1 for k in own}

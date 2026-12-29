@@ -1,5 +1,5 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.8.1)
+#  drone_config.yaml  -  settings for opt.py (version 3.9)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)
@@ -236,6 +236,10 @@ power:                      # hover power and flight time.  Without propulsion d
   battery_wh: 0.0           # battery energy in Wh (0 = unknown: no flight time is reported); battery.cell_file sets it
   usable_fraction: 0.8      # share of the battery that may be used (with battery.cell_file: the depth of discharge)
   avionics_w: 5.0           # W used by the electronics
+  hover_attitude: best      # version 3.9: what hover time and efficiency mean for a drone that may tilt 90 deg or more:
+                            #   best    = hovering on its cheapest side (all directions are searched; the report names it)
+                            #   average = average over six sides (the rule up to 3.8)
+                            # Holding every allowed angle stays a must-have either way.  A tilt limit below 90 deg: upright
 
 propulsion:                 # version 3.4: real parts instead of typed numbers (needs the pythrust folder, included)
                             # With prop or prop_file, these REPLACE for that rotor type: motor.max_thrust_forward,

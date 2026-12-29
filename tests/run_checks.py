@@ -2,7 +2,7 @@
 All checks of opt.py in one command.
 
     python tests/run_checks.py                         # everything that needs no earlier version (about 5 minutes on 4 cores)
-    python tests/run_checks.py --same v3_7_opt.py      # also: same numbers as version 3.7 or 3.6; or 3.3 to 3.5, except the fixes of 3.6
+    python tests/run_checks.py --same v3_7_opt.py      # also: same numbers as version 3.8, 3.7 or 3.6; or 3.3 to 3.5, except the fixes of 3.6
     python tests/run_checks.py --old old_opt.py        # also: same scores as version 2 or 3.0
 
 1. Engine checks (check_engine.py, one run per file in tests/cases/): the exact capability numbers are compared with
@@ -17,7 +17,7 @@ All checks of opt.py in one command.
 2. Report consistency (check_reports.py, on tests/cases/ and tests/cases_reports/): a design that fails its job is
    never reported with a payload, a side force or a safety factor that says otherwise.
 3. Same numbers (only with --same): the same designs scored by the earlier file and by this one with
-   the case's own settings (3.7) or tests/legacy_v36.yaml (3.6; every number the same) or, for older files, tests/legacy_v35.yaml.  There only the numbers
+   the case's own settings and tests/legacy_v38.yaml (3.7, 3.8) or tests/legacy_v36.yaml (3.6; every number the same) or, for older files, tests/legacy_v35.yaml.  There only the numbers
    that version 3.6 corrected may differ, and only in the right direction.
 4. Reproduction (only with --old): the same against version 2 or 3.0, with tests/legacy_v30.yaml.
 
@@ -219,12 +219,12 @@ def reproduction(old, n):
 
 
 def same_as(old, n):
-    """Against version 3.3 to 3.7 (cases that need settings the old file does not know are left out)."""
+    """Against version 3.3 to 3.8 (cases that need settings the old file does not know are left out)."""
     with open(old) as fh:
         text = fh.read()
-    is_37 = 'VERSION = "3.7"' in text
+    is_37 = 'VERSION = "3.7"' in text or 'VERSION = "3.8' in text
     is_36 = is_37 or 'VERSION = "3.6"' in text                # every number the same
-    legacy = {} if is_37 else load_yaml("legacy_v36.yaml" if is_36 else "legacy_v35.yaml")
+    legacy = load_yaml("legacy_v38.yaml") if is_37 else load_yaml("legacy_v36.yaml" if is_36 else "legacy_v35.yaml")
     cases = {os.path.basename(c): load_yaml(c) for c in sorted(glob.glob(os.path.join(HERE, "cases", "*.json")))}
     cases.update({name: load_yaml(rel) for name, rel in V3_CASES.items()})
     cases = {name: c for name, c in cases.items()
@@ -238,7 +238,7 @@ def same_as(old, n):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", help="earlier opt.py to reproduce (version 2 or 3.0)")
-    ap.add_argument("--same", help="opt.py of version 3.3 to 3.7 (in its own folder) to compare with")
+    ap.add_argument("--same", help="opt.py of version 3.3 to 3.8 (in its own folder) to compare with")
     ap.add_argument("--designs", type=int, default=150, help="random + seeded designs per case, each (default 150)")
     ap.add_argument("--skip-engine", action="store_true")
     args = ap.parse_args()

@@ -20,6 +20,7 @@ from numba import njit
 import json
 
 import wash
+from attitude import best_attitude
 
 # =============================================================================
 # 0. Configuration
@@ -91,7 +92,11 @@ import wash
 # mass, max thrust and hub are worked out together, once, when the config is loaded; the search itself is unchanged.
 # propulsion.thrust_table takes the motor maker's own test table.  Without these settings every number is as in 3.7.
 
-VERSION = "3.8.1"
+#
+# Version 3.9 (Dec 2026): a drone that can hover at any angle is timed on its cheapest side (attitude.py searches every direction),
+# not on the average of six.  Holding every angle stays a must-have.  power.hover_attitude: average gives the old numbers.
+
+VERSION = "3.9"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -198,6 +203,7 @@ DEFAULT_CONFIG = {
         "battery_wh": 0.0,                # battery energy (0 = unknown, flight time is then not reported); set by battery.cell_file
         "usable_fraction": 0.8,           # share of the battery that may be used (depth of discharge with battery.cell_file)
         "avionics_w": 5.0,                # electronics power
+        "hover_attitude": "best",         # v3.9: hover time of a drone for every angle: on its cheapest side ("best") or the "average" of 6
     },
     "propulsion": {                       # v3.4: real motor + propeller data, solved with PyThrust (per rotor type too)
         "prop": None,                     # v3.5: the propeller's name, e.g. "APC 13x6.5E": found in APC / UIUC / your data
@@ -631,6 +637,7 @@ def _check_config(cfg, user=None):
     need(float(req["min_flight_time_min"]) >= 0 and float(req["max_tip_radius"]) >= 0, "requirements must be >= 0")
     need(float(pw["air_density"]) > 0 and float(pw["reverse_power_factor"]) > 0 and float(pw["battery_wh"]) >= 0
          and 0 < float(pw["usable_fraction"]) <= 1 and float(pw["avionics_w"]) >= 0, "power values are out of range")
+    need(pw["hover_attitude"] in ("best", "average"), "power.hover_attitude must be best or average")
     bat = cfg["battery"]
     has_cells = bat["cell_file"] is not None or bool(bat["pack"])
     if bat["pack"]:
@@ -1197,6 +1204,7 @@ if FLIGHT_TABLE is None and CFG["battery"]["voltage"] is not None and CFG["batte
     FIXED_PACK_W = float(CFG["battery"]["voltage"]) * float(CFG["battery"]["max_current"])
 USABLE_FRACTION = float(CFG["power"]["usable_fraction"])
 AVIONICS_W = float(CFG["power"]["avionics_w"])
+HOVER_ATTITUDE = str(CFG["power"]["hover_attitude"])
 
 PEN = {k: float(v) for k, v in CFG["penalties"].items()}
 
@@ -2884,7 +2892,7 @@ def min_power_split(G, w, t_lo, t_hi, k_fwd, k_rev, solver="newton", p_pow=None,
     Returns (T, power) or (None, inf) when the wrench cannot be produced within the limits.
     solver: "newton" (compiled barrier method, default) or "slsqp" (the version 3.0 route, kept for the checks).
     """
-    n = G.shape[1]
+    rows, n = G.shape            # 6 rows (a whole wrench), or 4 from attitude.py (force along one line, and the torque)
     pp = np.full(n, 1.5) if p_pow is None else np.asarray(p_pow, dtype=float)
     hp = np.ascontiguousarray(pp / 2.0)
     T0 = np.linalg.lstsq(G, w, rcond=None)[0]
@@ -2899,10 +2907,10 @@ def min_power_split(G, w, t_lo, t_hi, k_fwd, k_rev, solver="newton", p_pow=None,
 
     if np.max(np.abs(G @ T0 - w)) > 1e-6 * max(1.0, float(np.max(np.abs(w)))):
         return None, float("inf")
-    if n == 6:
+    if n == rows:
         return (T0, power(T0)) if inside(T0) else (None, float("inf"))
 
-    Z = np.ascontiguousarray(np.linalg.svd(G)[2][6:].T)   # null space: moves that do not change the wrench
+    Z = np.ascontiguousarray(np.linalg.svd(G)[2][rows:].T)   # null space: moves that do not change the wrench
     m = Z.shape[1]
     y0 = np.zeros(m)
     margin0 = float(min(np.min(T0 - t_lo), np.min(t_hi - T0)))
@@ -3011,11 +3019,33 @@ def flight_minutes(power_w):
     return (60.0 * BATTERY_WH * USABLE_FRACTION / power_w) if BATTERY_WH > 0 else None
 
 
-def hover_power(G, total_mass, tab, payload=0.0, lever=None):
+def best_side(G, total_mass, tab, payload=0.0, lever=None, extra=()):
+    """Version 3.9: the cheapest allowed hover attitude over ALL directions: (watts, thrust direction, thrusts) or None."""
+    moment = None
+    if payload > 0.0:                         # the payload's weight acts at lever: torque = share of the thrust x lever
+        x, y, z = np.asarray(lever, dtype=float) * payload / (total_mass + payload)
+        moment = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+
+    def solve(A, b):
+        return min_power_split(A, b, tab.t_lo, tab.t_fwd, tab.k_fwd, tab.k_rev, p_pow=tab.p_pow, offset=tab.power_offset)
+    return best_attitude(solve, G, (total_mass + payload) * GRAVITY, tab.k_fwd, tab.k_rev, tab.p_pow, tab.t_lo, tab.t_fwd,
+                         UP_AXIS, ATT_CAP, moment=moment, extra=extra)
+
+
+def hover_power(G, total_mass, tab, payload=0.0, lever=None, full=True):
     """
-    Electrical hover power [W] at the upright attitude and (for omnidirectional jobs) along the 6 body axes.
+    Electrical hover power [W].  "used" is the one that counts for flight time and efficiency: the cheapest side of a drone
+    that can hover at any angle (power.hover_attitude: best), the average over the body axes (average, the rule up to 3.8), or
+    upright for jobs with a tilt limit below 90 deg.
     payload [kg] at lever (relative to the centre of mass) adds its weight and the moment it makes.
+    full=False leaves out what the search does not need (the body axes, when only the cheapest side counts).
     """
+    on_best = HOVER_ATTITUDE == "best" and not UPRIGHT_JOB
+    side = best_side(G, total_mass, tab, payload, lever) if on_best else None
+    if on_best and side is None:
+        return None
+    if on_best and not full:
+        return dict(used=side[0], direction=side[1], used_thrusts=side[2], flight_time_min=flight_minutes(side[0] + AVIONICS_W))
     powers, thrusts = [], []
     for d in hover_attitudes():
         if payload > 0.0:
@@ -3030,15 +3060,17 @@ def hover_power(G, total_mass, tab, payload=0.0, lever=None):
         thrusts.append(T)
     powers = np.array(powers)
     mean = float(np.mean(powers))
-    flight = flight_minutes(mean + AVIONICS_W)
-    return dict(upright=float(powers[0]), mean=mean, worst=float(np.max(powers)), best=float(np.min(powers)),
+    used = side[0] if on_best else mean
+    flight = flight_minutes(used + AVIONICS_W)
+    return dict(used=used, direction=side[1] if on_best else None, used_thrusts=side[2] if on_best else None,
+                upright=float(powers[0]), mean=mean, worst=float(np.max(powers)), best=min(used, float(np.min(powers))),
                 upright_thrusts=thrusts[0], thrusts=thrusts, flight_time_min=flight, attitudes=len(powers))
 
 
 def hover_power_all_round(G, total_mass, tab, count=60):
     """
-    Version 3.8.1, report only: hover power over many more directions than the search looks at.  A search for flight time
-    tunes the layout to the few directions of hover_attitudes().  Upright jobs: leaning at the tilt limit, all the way round.
+    Version 3.8.1, report only: hover power in many other directions than the one or few that the search is after.
+    Upright jobs: leaning at the tilt limit, all the way round.
     Others: evenly spread directions inside the limit.  Returns (mean, worst) [W], or None if a direction cannot be held.
     """
     helper = np.array([0.0, 1.0, 0.0]) if abs(UP_AXIS[1]) < 0.9 else np.array([-1.0, 0.0, 0.0])
@@ -3096,7 +3128,7 @@ def reference_flight(tab):
 def payload_for_flight(G, total_mass, tab, lever, upper):
     """Largest payload in [0, upper] kg with which the drone still hovers for requirements.min_flight_time_min."""
     def spare(mp):
-        pw = hover_power(G, total_mass, tab, mp, lever)
+        pw = hover_power(G, total_mass, tab, mp, lever, full=False)
         return -REQ_FLIGHT_MIN if pw is None or pw["flight_time_min"] is None else pw["flight_time_min"] - REQ_FLIGHT_MIN
     if upper <= 0.0:
         return upper
@@ -3379,7 +3411,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
     needs_power = wants_goal and GOAL in ("efficiency", "flight_time")
     if faces is not None and ((hover_ok and (needs_power or REQ_FLIGHT_MIN > 0.0 or detail))
                               or (force_goal and (needs_power or REQ_FLIGHT_MIN > 0.0))):
-        power = hover_power(G, total_mass, lim)
+        power = hover_power(G, total_mass, lim, full=detail)
     if REQ_FLIGHT_MIN > 0.0:
         if power is None or power["flight_time_min"] is None:
             flight_shortfall = 1.0          # cannot hover yet, so no flight time at all
@@ -3465,7 +3497,7 @@ def analyze_configuration(x, spin, detail=False, force_goal=False, smooth=None):
         elif GOAL == "side_force":
             goal_value = (side_force_n / weight) if side_force_n is not None else 0.0
         elif GOAL == "efficiency":
-            goal_value = (reference_power(tab, BOX_MASS_TOTAL + float(np.sum(tab.m_rotor))) / power["mean"]
+            goal_value = (reference_power(tab, BOX_MASS_TOTAL + float(np.sum(tab.m_rotor))) / power["used"]
                           if power is not None else 0.0)
         elif GOAL == "flight_time":
             goal_value = (power["flight_time_min"] / reference_flight(tab)
@@ -3976,8 +4008,9 @@ def counting_checks(n):
         warnings.append(f"Idle thrust adds up to {idle_total:.1f} N, a large share of the weight; steering "
                         f"downwards will be weak.")
     if GOAL in ("efficiency", "flight_time") and not UPRIGHT_JOB:
-        warnings.append(f"goal '{GOAL}' on an omnidirectional job solves 6 power problems per valid design; "
-                        "expect a slower search.")
+        warnings.append(f"goal '{GOAL}' on an omnidirectional job looks for the "
+                        + ("cheapest hover side" if HOVER_ATTITUDE == "best" else "power on 6 sides")
+                        + " of every valid design; expect a slower search.")
     # version 3.8.1: how far the power numbers are from measured ones (December 2026 audit)
     if GOAL in ("efficiency", "flight_time") or REQ_FLIGHT_MIN > 0.0:
         for nm in sorted(set(tab.names)):
@@ -4383,27 +4416,46 @@ def validate_and_report(res_x, spin, f=None):
     if pw is not None:
         ref = reference_power(tab, analysis["total_mass"])
         model = "PyThrust motor/prop curves" if np.any(tab.p_pow != 1.5) or tab.power_offset > 0 else "momentum theory"
-        line = (f"Hover power ({model}, best thrust split): upright {pw['upright']:.0f} W"
-                + (f", over {pw['attitudes']} attitudes {pw['best']:.0f}-{pw['worst']:.0f} W (mean {pw['mean']:.0f} W)"
-                   if pw["attitudes"] > 1 else "")
-                + f"; {pw['mean'] / ref:.2f} x the same rotors all pointing up at this total mass")
+        on_best = pw["direction"] is not None
+        if on_best:
+            line = f"Hover power on its best side ({model}, best thrust split): {pw['used']:.0f} W"
+        else:
+            line = (f"Hover power ({model}, best thrust split): upright {pw['upright']:.0f} W"
+                    + (f", over {pw['attitudes']} attitudes {pw['best']:.0f}-{pw['worst']:.0f} W (mean {pw['mean']:.0f} W)"
+                       if pw["attitudes"] > 1 else ""))
+        line += f"; {pw['used'] / ref:.2f} x the same rotors all pointing up at this total mass"
         if pw["flight_time_min"] is not None:
             line += (f"; hover time {pw['flight_time_min']:.1f} min on {BATTERY_WH:.0f} Wh"
                      + (" (battery model: sag, cutoff, current limit)" if FLIGHT_TABLE is not None else ""))
             if REQ_FLIGHT_MIN > 0:
                 line += f" (required >= {REQ_FLIGHT_MIN:g})"
         output(line)
+        if on_best:
+            d = pw["direction"]
+            lean = np.rad2deg(np.arccos(np.clip(d @ UP_AXIS, -1.0, 1.0)))
+            output(f"  Best side: the body direction [{d[0]:.3f}, {d[1]:.3f}, {d[2]:.3f}] points to the sky, {lean:.0f} deg from the up axis"
+                   " (the cheapest of all allowed directions)")
         around = hover_power_all_round(analysis["wrench_matrix"], analysis["total_mass"], analysis["limits"])
+
+        def minutes(w):
+            t = flight_minutes(w + AVIONICS_W)
+            return "" if t is None else f" ({t:.1f} min)"
         if around is not None and (not UPRIGHT_JOB or ATT_CAP > 1e-6):
-            def minutes(w):
-                t = flight_minutes(w + AVIONICS_W)
-                return "" if t is None else f" ({t:.1f} min)"
             what = (f"leaning at the {np.rad2deg(ATT_CAP):.0f} deg limit" if UPRIGHT_JOB
-                    else "over 60 directions, which the search did not tune for")
+                    else "over 60 directions all round")
             output(f"  The same hover {what}: {around[0]:.0f} W on average{minutes(around[0])}, "
                    f"{around[1]:.0f} W in the worst direction{minutes(around[1])}")
-        output(f"  Upright hover thrusts [N]: {np.round(pw['upright_thrusts'], 2).tolist()}")
-        hov = hover_operating_points(tab, pw["upright_thrusts"])
+            if on_best:
+                output(f"  Upright: {pw['upright']:.0f} W{minutes(pw['upright'])}")
+        if UPRIGHT_JOB and ATT_CAP > 1e-6:
+            side = best_side(analysis["wrench_matrix"], analysis["total_mass"], analysis["limits"])
+            if side is not None and side[0] < 0.99 * pw["upright"]:
+                lean = np.rad2deg(np.arccos(np.clip(side[1] @ UP_AXIS, -1.0, 1.0)))
+                output(f"  Leaning {lean:.0f} deg would be cheaper than upright: {side[0]:.0f} W{minutes(side[0])}, with "
+                       f"[{side[1][0]:.3f}, {side[1][1]:.3f}, {side[1][2]:.3f}] pointing to the sky")
+        shown, where = (pw["used_thrusts"], "Best-side") if on_best else (pw["upright_thrusts"], "Upright")
+        output(f"  {where} hover thrusts [N]: {np.round(shown, 2).tolist()}")
+        hov = hover_operating_points(tab, shown)
         if hov is not None:
             for row in hov["rotors"]:
                 if row["current_A"] is not None:
@@ -4414,7 +4466,7 @@ def validate_and_report(res_x, spin, f=None):
                     output(f"  rotor {row['rotor']} ({row['type']}): {row['thrust_N']:.2f} N in reverse "
                            "(no propeller data in that direction)")
             if hov["battery_current_A"] is not None:
-                output(f"  Battery while hovering upright: {hov['battery_current_A']:.1f} A"
+                output(f"  Battery while hovering {'on the best side' if on_best else 'upright'}: {hov['battery_current_A']:.1f} A"
                        + (f", {hov['c_rate']:.1f} C per cell" if hov["c_rate"] is not None else ""))
     most = PROPULSION["pack"].get("most_power_w") if PROPULSION is not None else None
     if most is not None and pw is not None and CFG["battery"]["max_thrust_load"] is not None:
@@ -4768,7 +4820,10 @@ def result_record(result, is_best, analysis):
         "angular_accel_rad_s2": None if analysis["agility_rad_s2"] is None else float(analysis["agility_rad_s2"]),
         "contact_force_N": None if analysis["contact_force_n"] is None else float(analysis["contact_force_n"]),
         "tilt_range_deg": None if analysis["tilt_range_rad"] is None else float(np.rad2deg(analysis["tilt_range_rad"])),
-        "hover_power_W": None if pw is None else {k: pw[k] for k in ("upright", "mean", "best", "worst")},
+        "hover_power_W": None if pw is None else {k: pw[k] for k in ("used", "upright", "mean", "best", "worst")},
+        "hover_time_attitude": None if pw is None else "upright" if UPRIGHT_JOB else HOVER_ATTITUDE,     # what hover_time_min is for
+        "best_hover_direction": None if pw is None or pw["direction"] is None else np.asarray(pw["direction"]).tolist(),
+        "best_hover_thrusts_N": None if pw is None or pw["direction"] is None else np.asarray(pw["used_thrusts"]).tolist(),
         "hover_time_min": None if pw is None else pw["flight_time_min"],
         "upright_hover_thrusts_N": None if pw is None else np.asarray(pw["upright_thrusts"]).tolist(),
         "hover_directions": None if pw is None else [np.asarray(d).tolist() for d in hover_attitudes()],

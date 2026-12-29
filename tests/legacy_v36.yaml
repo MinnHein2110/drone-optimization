@@ -2,3 +2,5 @@
 # Merge them into a config (tests/run_checks.py --same does this for a 3.6 opt.py) or copy them into your own file.
 wake:
   thrust_loss: off                # rotors lose no thrust in each other's air streams
+power:
+  hover_attitude: average         # hover time is the average of six directions, not the best one (version 3.9)

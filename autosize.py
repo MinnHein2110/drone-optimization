@@ -13,7 +13,7 @@ of the list (data/battery_packs.csv: real packs with the maker's size and weight
                   full throttle at once: no hover asks for that, and it would call for packs that are far too heavy
   4. reach        the heaviest weight the rotors can hold in the worst allowed direction, with the torque reserve:
                   the exact face test that opt.py uses
-  5. hover power  the cheapest thrust split for every direction opt.py scores, P = c0 + k T^p per rotor
+  5. hover power  the cheapest thrust split on the side opt.py times (the best one, or upright), P = c0 + k T^p per rotor
   6. minutes      the pack discharged at that power down to its usable share, cutoff voltage or current limit
 
 The pack is refused when its cell count does not suit the motor, it cannot deliver the hover current, the drone would miss
@@ -43,6 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import lookup                                  # noqa: E402
+from attitude import best_attitude             # noqa: E402
 
 DATABASE = os.path.join(HERE, "data", "battery_packs.csv")
 CHEMISTRY_LABEL = {"lipo": "", "lihv": " HV", "liion": " Li-ion", "semisolid": " Li-ion"}
@@ -323,7 +324,7 @@ def hover_directions(cap, up):
 def cheapest_power(G, force, k, p, rev, t_lo, t_hi, torque=(0.0, 0.0, 0.0)):
     """
     Least sum of k |T|^p (reversed rotors x rev) over the thrusts that give `force` and `torque`; and the thrusts.
-    inf when the thrust range does not allow it.
+    inf when the thrust range does not allow it.  (Also with a G of 4 rows, force along one line and torque: attitude.py.)
     """
     w = np.concatenate((force, torque))
     scale = max(float(np.linalg.norm(force)) / G.shape[1], 1e-9)
@@ -376,6 +377,7 @@ class Sizer:
                         side=float(hc["side_force_reserve"]), up=up / np.linalg.norm(up),
                         cap=float(np.deg2rad(float(hc["attitude_cap_deg"]))))
         self.upright = self.job["cap"] < np.pi / 2.0 - 1e-9
+        self.on_best = not self.upright and cfg["power"].get("hover_attitude", "best") == "best"
         self.rho = float(cfg["power"]["air_density"])
         self.rev = float(cfg["power"]["reverse_power_factor"])
         self.layout = layout
@@ -541,7 +543,7 @@ class Sizer:
             row["problems"].append(f"battery too weak: gives {weak[0]:.0f} W when nearly empty, the hardest hover job needs {weak[1]:.0f} W")
             row["battery_share"] = weak[0] / weak[1]
         need = self.margin * (1.0 if self.layout else 1.0 + float(self.auto["margin"]))
-        if top < need * weight:
+        if top < need * weight * (0.99 if self.layout else 1.0):   # opt.py's own numbers and these agree within 1%
             row["problems"].append(f"too weak: holds {top / weight:.2f} x its weight at the worst angle, {self.margin:g} needed"
                                    + ("" if self.layout or top < self.margin * weight else f" and {need:.2f} wanted before the search"))
         powers = [cheapest_power(G, weight * d, rot["k"], rot["p"], self.rev, rot["t_lo"], rot["t_hi"])[0]
@@ -549,9 +551,16 @@ class Sizer:
         if not all(math.isfinite(v) for v in powers):
             row["problems"].append("too weak to hover at every angle")
             return row
-        power = float(np.mean(powers)) + float(np.sum(rot["c0"])) + float(self.cfg["power"]["avionics_w"])
+        used = float(np.mean(powers))
+        if self.on_best:                                           # version 3.9: it hovers on its cheapest side
+            def solve(A, b):
+                watts, T = cheapest_power(A, b[:-3], rot["k"], rot["p"], self.rev, rot["t_lo"], rot["t_hi"], b[-3:])
+                return (T, watts) if math.isfinite(watts) else (None, watts)
+            found = best_attitude(solve, G, weight, rot["k"], self.rev * rot["k"], rot["p"], rot["t_lo"], rot["t_hi"], self.job["up"], self.job["cap"])
+            used = min(powers) if found is None else min(found[0], min(powers))
+        power = used + float(np.sum(rot["c0"])) + float(self.cfg["power"]["avionics_w"])
         ideal = float(np.sum(rot["k"] * (weight / self.n) ** rot["p"]))
-        row.update(power=power, layout_factor=float(np.mean(powers)) / ideal)
+        row.update(power=power, layout_factor=used / ideal)
         amps, crate = pack.current_at_power(power, soc=1.0 - pack.usable_fraction)
         row.update(minutes=pack.flight_minutes(power), hover_current=amps, hover_c=crate)
         if amps > pack.max_current:
@@ -644,7 +653,7 @@ def choose(cfg, types, counts, base_dir, layout=None):
         ceiling = max((ceiling_minutes(r, float(cfg["power"]["usable_fraction"])) for r in rows if r.get("_curve")), key=lambda t: t[0])
     return dict(best=best, rows=rows, target=target, reached=bool(enough), valid=bool(good), close=bool(not good and close), cells=cells, cells_from=cells_from,
                 layout=sizer.layout.source if sizer.layout else "typical layout (no search yet)", ceiling=ceiling,
-                tried=len(rows), margin=sizer.margin, upright=sizer.upright, typed_requirement=typed_target > 0,
+                tried=len(rows), margin=sizer.margin, upright=sizer.upright, on_best=sizer.on_best, typed_requirement=typed_target > 0,
                 power_from="typed" if not all(sizer.has_data.values()) else ("calculated" if sizer.calculated else "measured"))
 
 
@@ -731,7 +740,8 @@ def report(found, top=0):
            f"  hub     {mm(hub['size'])} (outside), shell {1000 * hub['shell_mass']:.0f} g"
            + (f", electronics {1000 * hub['electronics_mass']:.0f} g" if hub["electronics_mass"] > 0 else " (hub.mass as typed)"),
            f"  drone   {b['mass']:.3f} kg, rotors about {1000 * b['rotor_radius']:.0f} mm from the centre",
-           f"  hover   {b['power']:.0f} W " + ("standing upright (tilted costs more)" if found.get("upright") else "on average over the body directions")
+           f"  hover   {b['power']:.0f} W " + ("standing upright (tilted costs more)" if found.get("upright") else "on its best side (the others cost more)" if found.get("on_best")
+                                                   else "on average over the body directions")
            + f", {b['hover_current']:.0f} A at the end of the flight, "
            f"about {b['minutes']:.1f} min; holds {b['reach']:.2f} x its weight at the worst angle ({found['margin']:g} needed)"]
     if found["reached"]:

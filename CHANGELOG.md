@@ -1,3 +1,21 @@
+# opt.py 3.9: hover time on the drone's best side (Dec 2026)
+
+A drone that can hover at any angle spends its time on the side that costs least. Up to 3.8 its hover time was the average of six sides.
+
+- **`power.hover_attitude: best`** (the default): flight time, efficiency, the minimum flight time, the payload that must leave a
+  hover time, the automatic battery and `parts.py` all use the cheapest side. `average` gives the old numbers.
+- **Every direction is searched**, not only six (new file `attitude.py`). `tests/check_engine.py` compares it with 500 directions solved one by one.
+- **Holding every angle stays a must-have**, with the spare thrust and the torque reserve. Only the watts that count changed.
+- The report names the best side and gives the average, the worst side and upright too.
+- Jobs with a tilt limit below 90 degrees are still timed upright. The report says so when leaning would be cheaper.
+- The battery check after a run no longer rejects its own pack for a strength of 1.299 when 1.3 is needed.
+
+What it does to 8 five-inch rotors that hold every angle (two quick searches, T-Motor V2207 test table, normal props): 7.7 minutes on the
+best side, 4.9 averaged over all directions. Two rotors then do nearly all the lifting, at about 84% throttle, and the other six idle. The power of an idling
+motor is not in the test table, so the real time is likely a bit shorter.
+
+Scores change only for `efficiency`, `flight_time`, and jobs with a minimum flight time at 90 degrees of tilt or more.
+
 # opt.py 3.8.1: audit fixes (Dec 2026)
 
 - **Exact starting layouts can win.** The search used to add noise to every valid starting layout and lose the layout itself. The exact
