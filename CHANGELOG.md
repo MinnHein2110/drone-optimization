@@ -1,3 +1,37 @@
+# opt.py 3.8: the battery and the hub from the motor data (Dec 2026)
+
+New file `autosize.py`: with `battery.pack: auto` the battery is picked from 70 real packs (`data/battery_packs.csv`) for a
+wanted hover time, and with `hub.size: auto` / `hub.mass: auto` the hub becomes the smallest box that holds the battery and
+the electronics. Without these settings every number is the same as in 3.7.
+
+- **Solved together.** For every pack: hub box, mass, max thrust on that pack when nearly empty, the heaviest weight held at
+  the worst angle (opt.py's exact face test), hover power, minutes. The lightest pack that reaches the time wins.
+- **Out of reach is said, not hidden.** The report then gives the longest flight, and the longest any amount of battery could
+  give. The time is a must-have for the search only when a pack reaches it. If no pack is strong enough, the run stops.
+- **Max thrust under a real load.** Up to 3.7 a computed max thrust means every motor at full throttle at once. No hover asks for that,
+  and it calls for packs that are far too heavy. An automatic pack must feed the hardest hover job instead: `hover_check.weight_margin` x weight
+  plus the torque reserve, at the worst angle (`battery.max_thrust_load`). A typed pack keeps the old rule.
+- **`propulsion.thrust_table`**: the motor maker's test table instead of propeller data. The solver gives the table's watts and
+  rpm back at every row.
+- **Packs at their real places.** The packs and the electronics are boxes inside the hub, so the centre of mass and the
+  inertia are right; the hub is shifted to put the centre of mass at the origin.
+- **After a run** (and with `--evaluate`) the choice is repeated with the real layout; `battery.auto.layout_from` uses it.
+- **Measured pack data**: resistance and steady current of race packs and Li-ion packs follow an independent bench, not the label.
+- **`parts.py`**: `batteries: auto` lets every motor + propeller get its own pack.
+- The cell count comes from `battery.auto.cells` or `propulsion.motor_rated_voltage`. It is never guessed.
+
+## Check
+
+`tests/check_autosize.py`: mass, watts, minutes and strength of the estimate are within 2% of opt.py's full scoring of the same
+layout; the strength is within 1% of the weakest of 250 linear programs; all 70 packs fit in their hubs without touching.
+
+## Limits
+
+- The estimate before the search uses a typical layout. An 8-rotor layout found by a search needed 2.70 times the power of
+  rotors that all point up; the typical one needs 2.74 times.
+- Rotors of several types need a layout first (`battery.auto.layout_from`).
+- Pack resistances are estimates except for four packs, and the pack list is a snapshot of the makers' pages (December 2026).
+
 # opt.py 3.7: thrust lost in another rotor's air stream (Dec 2026)
 
 Up to 3.6 a rotor kept its full thrust wherever it sat; the airflow rules only punished layouts whose streams hit other

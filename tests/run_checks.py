@@ -2,7 +2,7 @@
 All checks of opt.py in one command.
 
     python tests/run_checks.py                         # everything that needs no earlier version (about 5 minutes on 4 cores)
-    python tests/run_checks.py --same v3_6_opt.py      # also: same numbers as version 3.6; or 3.3 to 3.5, except the fixes of 3.6
+    python tests/run_checks.py --same v3_7_opt.py      # also: same numbers as version 3.7 or 3.6; or 3.3 to 3.5, except the fixes of 3.6
     python tests/run_checks.py --old old_opt.py        # also: same scores as version 2 or 3.0
 
 1. Engine checks (check_engine.py, one run per file in tests/cases/): the exact capability numbers are compared with
@@ -10,12 +10,13 @@ All checks of opt.py in one command.
    hover power with a general solver, and the fast routines with the ones they replaced.
    Propulsion checks (check_propulsion.py: PyThrust numbers against independent computations), lookup checks
    (check_lookup.py: propeller names, data sources, battery labels, motor estimates), checks of the thrust lost in other
-   rotors' streams (check_wash.py: against wind-tunnel numbers, symmetry, smoothness, the off switch) and search checks (check_search.py:
+   rotors' streams (check_wash.py: against wind-tunnel numbers, symmetry, smoothness, the off switch), checks of the automatic battery and hub
+   (check_autosize.py: against hand calculations, the maker's table and opt.py's own numbers) and search checks (check_search.py:
    a short search, the final refinement, --evaluate, saved settings, refused settings, spin directions).
 2. Report consistency (check_reports.py, on tests/cases/ and tests/cases_reports/): a design that fails its job is
    never reported with a payload, a side force or a safety factor that says otherwise.
 3. Same numbers (only with --same): the same designs scored by the earlier file and by this one with
-   tests/legacy_v36.yaml (every number the same) or, for older files, tests/legacy_v35.yaml.  There only the numbers
+   the case's own settings (3.7) or tests/legacy_v36.yaml (3.6; every number the same) or, for older files, tests/legacy_v35.yaml.  There only the numbers
    that version 3.6 corrected may differ, and only in the right direction.
 4. Reproduction (only with --old): the same against version 2 or 3.0, with tests/legacy_v30.yaml.
 
@@ -31,6 +32,7 @@ import pickle
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -107,7 +109,7 @@ def merge(base, extra):
 def run(job):
     """One check script in its own process; prints its output in one piece."""
     script, case = job
-    env = {k: v for k, v in os.environ.items() if k not in ("DRONE_OPT_CONFIG", "DRONE_OPT_PROPULSION")}
+    env = {k: v for k, v in os.environ.items() if k not in ("DRONE_OPT_CONFIG", "DRONE_OPT_PROPULSION", "DRONE_OPT_AUTO")}
     env.setdefault("OMP_NUM_THREADS", "1")               # the parts already use one core each
     env.setdefault("OPENBLAS_NUM_THREADS", "1")
     if case:
@@ -131,7 +133,8 @@ def engine_checks():
                           cwd=os.path.dirname(NEW))      # compile once, not once per part
     cases = sorted(glob.glob(os.path.join(HERE, "cases", "*.json")), key=lambda c: "10rotors" not in c)   # longest first
     jobs = [("check_search.py", None)] + [("check_engine.py", c) for c in cases]
-    return warm.returncode == 0 and in_parallel(run, jobs + [("check_propulsion.py", None), ("check_lookup.py", None), ("check_wash.py", None)])
+    return warm.returncode == 0 and in_parallel(run, jobs + [("check_propulsion.py", None), ("check_lookup.py", None), ("check_wash.py", None),
+                                          ("check_autosize.py", None)])
 
 
 def report_checks():
@@ -144,7 +147,7 @@ def compare(old_rows, new_rows, tol=1e-9):
     for ro, rn in zip(old_rows, new_rows):
         for key, vo in ro.items():
             vn = rn.get(key)
-            if vo is None or isinstance(vo, dict) or key in ("wrench_matrix",):
+            if vo is None or isinstance(vo, (dict, SimpleNamespace)) or key in ("wrench_matrix",):
                 continue
             if isinstance(vo, (bool, np.bool_)):
                 if bool(vo) != bool(vn):
@@ -175,6 +178,7 @@ def score_both(job):
                 json.dump(c, fh)
             env = dict(os.environ, DRONE_OPT_CONFIG=path, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
             env.pop("DRONE_OPT_PROPULSION", None)
+            env.pop("DRONE_OPT_AUTO", None)
             subprocess.run([sys.executable, os.path.join(HERE, "dump_designs.py"), mod, out, str(n)] + (["detail"] if detail else []),
                            check=True, env=env, cwd=tmp, stdout=subprocess.DEVNULL)
             with open(out, "rb") as fh:
@@ -214,16 +218,18 @@ def reproduction(old, n):
 
 
 def same_as(old, n):
-    """Against version 3.3 to 3.6 (cases that need settings the old file does not know are left out)."""
+    """Against version 3.3 to 3.7 (cases that need settings the old file does not know are left out)."""
     with open(old) as fh:
         text = fh.read()
-    is_36 = 'VERSION = "3.6"' in text
-    legacy = load_yaml("legacy_v36.yaml" if is_36 else "legacy_v35.yaml")
+    is_37 = 'VERSION = "3.7"' in text
+    is_36 = is_37 or 'VERSION = "3.6"' in text                # every number the same
+    legacy = {} if is_37 else load_yaml("legacy_v36.yaml" if is_36 else "legacy_v35.yaml")
     cases = {os.path.basename(c): load_yaml(c) for c in sorted(glob.glob(os.path.join(HERE, "cases", "*.json")))}
     cases.update({name: load_yaml(rel) for name, rel in V3_CASES.items()})
     cases = {name: c for name, c in cases.items()
              if ("prop_source" in text or not ("propulsion" in c or "battery" in c))
-             and "thrust_loss" not in (c.get("wake") or {})}
+             and "auto" not in (c.get("battery") or {})
+             and (is_37 or "thrust_loss" not in (c.get("wake") or {}))}
     return in_parallel(score_both, [(name, cfg, with_legacy(cfg, legacy), old, n, True, set() if is_36 else allowed_changes(cfg), 1e-12 if is_36 else 1e-9)
                                     for name, cfg in cases.items()])
 
@@ -231,7 +237,7 @@ def same_as(old, n):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--old", help="earlier opt.py to reproduce (version 2 or 3.0)")
-    ap.add_argument("--same", help="opt.py of version 3.3 to 3.6 (in its own folder) to compare with")
+    ap.add_argument("--same", help="opt.py of version 3.3 to 3.7 (in its own folder) to compare with")
     ap.add_argument("--designs", type=int, default=150, help="random + seeded designs per case, each (default 150)")
     ap.add_argument("--skip-engine", action="store_true")
     args = ap.parse_args()

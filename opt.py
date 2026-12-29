@@ -85,7 +85,13 @@ import wash
 # rotor's max thrust is lowered by the worst loss it can see, and every check that uses max thrust (hover, one motor
 # out, payload, side force, power, ...) uses the lowered one.  wake.thrust_loss: off gives the numbers of 3.6.
 
-VERSION = "3.7"
+#
+# Version 3.8 (Dec 2026): battery.pack: auto picks a real battery (data/battery_packs.csv) from the motor and propeller data
+# for a wanted flight time, and hub.size: auto makes the centre hub the smallest box that holds it (autosize.py).  Battery,
+# mass, max thrust and hub are worked out together, once, when the config is loaded; the search itself is unchanged.
+# propulsion.thrust_table takes the motor maker's own test table.  Without these settings every number is as in 3.7.
+
+VERSION = "3.8"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -138,6 +144,13 @@ DEFAULT_CONFIG = {
         "size": [0.10, 0.06, 0.08],       # m, x y z
         "mass": 1.0,                      # kg
         "position": [0.0, 0.0, 0.0],      # m, box centre; the arms start at the origin, which must stay inside the box
+        "contents": {                     # v3.8: only for hub.size / hub.mass "auto" and battery.pack "auto"
+            "electronics_size": [0.05, 0.05, 0.035],  # m, box around flight controller, ESCs and receiver
+            "electronics_mass": 0.20,     # kg, with the wiring (hub.mass "auto" only)
+            "gap": 0.003,                 # m, free space around every part in the hub (padding, straps, swelling)
+            "wall": 0.002,                # m, hub wall
+            "shell_kg_per_m2": 3.2,       # kg per m2 of hub surface (2 mm carbon plate = 3.2; hub.mass "auto" only)
+        },
     },
     "components": [],                     # extra boxes: {name, size, position, mass, solid, blocks_wake}
     "geometry": {
@@ -192,6 +205,7 @@ DEFAULT_CONFIG = {
         "prop_strict": False,             # true = exact maker, size and type only (no nearest-size fallback)
         "prop_data_dir": None,            # folder with your own test tables (None = ./prop_data next to the config, if any)
         "prop_file": None,                # or a data file: APC PER3_*.dat or UIUC *_static_*.txt; None = off
+        "thrust_table": None,             # v3.8: or the motor maker's test table (CSV: voltage, current, rpm, thrust)
         "motor_file": None,               # QPROP motor file, or the four numbers below
         "motor_kv": None,                 # rpm/V
         "motor_resistance": None,         # ohm, winding resistance (None = estimated from motor_max_current, v3.5)
@@ -217,6 +231,20 @@ DEFAULT_CONFIG = {
         "max_thrust_charge": 0.3,         # state of charge at which max thrust is computed (all motors at full throttle)
         "resistance_factor": 1.0,         # ageing: >1 = worn pack with more internal resistance
         "capacity_factor": 1.0,           # ageing: <1 = worn pack with less capacity
+        "size": None,                     # v3.8: m, [length, width, height] of ONE pack (for hub.size "auto" with a typed pack)
+        "max_thrust_load": None,          # v3.8: W the pack feeds while a motor gives its max thrust (None = all at full at once)
+        "count": 1,                       # equal packs in parallel that make up `pack` (only their places in the hub)
+        "positions": None,                # m, centre of each pack; None = the battery's mass sits at the middle of the hub
+        "auto": {                         # v3.8: only with pack: "auto" (autosize.py)
+            "flight_time_min": 10.0,      # minutes of hover the battery must give
+            "margin": 0.05,               # extra share of flight time and strength asked while the layout is not known yet
+            "cells": None,                # allowed cell counts, 6 or [4, 6] (None = from propulsion.motor_rated_voltage)
+            "packs": [1, 2],              # how many equal packs in parallel may be used
+            "chemistry": "any",           # any, lipo, lihv, liion, semisolid, or a list
+            "max_mass": None,             # kg, heaviest battery allowed
+            "database": None,             # CSV with your own pack list (None = data/battery_packs.csv)
+            "layout_from": None,          # opt.py results file whose layout is used (None = a typical layout)
+        },
     },
     "wake": {                             # C5 and the airflow penalty P_aero
         "thrust_loss": "middle",          # v3.7: thrust lost in another rotor's stream (wash.py): off, low, middle, high or
@@ -611,6 +639,30 @@ def _check_config(cfg, user=None):
             _lookup().parse_pack(bat["pack"])
         except ValueError as e:
             raise ValueError(f"Config problem: battery.pack: {e}") from None
+    need(bat["size"] is None or (isinstance(bat["size"], (list, tuple)) and len(bat["size"]) == 3
+                                 and all(float(v) > 0 for v in bat["size"])),
+         "battery.size must be three positive numbers [length, width, height] in metres (one pack)")
+    need(bat["max_thrust_load"] is None or float(bat["max_thrust_load"]) > 0, "battery.max_thrust_load must be > 0 (W)")
+    need(int(bat["count"]) == bat["count"] and bat["count"] >= 1, "battery.count must be a whole number >= 1")
+    if bat["positions"] is not None:
+        need(bat["size"] is not None and isinstance(bat["positions"], (list, tuple)) and len(bat["positions"]) == int(bat["count"]),
+             "battery.positions needs battery.size and one [x, y, z] for each of battery.count packs")
+        bat["positions"] = [_vec3(q, "battery.positions") for q in bat["positions"]]
+        need(battery_mass(cfg) > 0, "battery.positions needs the battery's weight (on the label or in battery.mass)")
+    ab, ct = bat["auto"], h["contents"]
+    need(float(ab["flight_time_min"]) > 0 and 0 <= float(ab["margin"]) < 1, "battery.auto: flight_time_min must be > 0 and margin 0 to 1")
+    for k in ("cells", "packs"):
+        for v in (ab[k] if isinstance(ab[k], (list, tuple)) else [ab[k]]):
+            need((v is None and k == "cells") or (isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= (24 if k == "cells" else 4)),
+                 f"battery.auto.{k} must be a whole number" + (" of cells, or a list of them" if k == "cells" else " from 1 to 4, or a list"))
+    kinds = ab["chemistry"] if isinstance(ab["chemistry"], (list, tuple)) else [ab["chemistry"]]
+    need(all(k in ("any", "lipo", "lihv", "liion", "semisolid") for k in kinds) and len(kinds) > 0,
+         "battery.auto.chemistry must be any, lipo, lihv, liion, semisolid or a list of them")
+    need(ab["max_mass"] is None or float(ab["max_mass"]) > 0, "battery.auto.max_mass must be > 0")
+    need(isinstance(ct["electronics_size"], (list, tuple)) and len(ct["electronics_size"]) == 3
+         and all(float(v) >= 0 for v in ct["electronics_size"]), "hub.contents.electronics_size must be [x, y, z] in metres")
+    need(all(float(ct[k]) >= 0 for k in ("electronics_mass", "gap", "wall")) and float(ct["shell_kg_per_m2"]) > 0,
+         "hub.contents: values must be >= 0 and shell_kg_per_m2 > 0")
     need(bat["cell_resistance"] is None or float(bat["cell_resistance"]) > 0, "battery.cell_resistance must be > 0")
     need(int(bat["series"]) == bat["series"] and bat["series"] >= 1 and int(bat["parallel"]) == bat["parallel"]
          and bat["parallel"] >= 1, "battery.series and battery.parallel must be whole numbers >= 1")
@@ -623,7 +675,8 @@ def _check_config(cfg, user=None):
     for nm in [BASE_TYPE] + list(cfg["rotor_types"]):
         tp = _type_propulsion(cfg, nm)
         where = "propulsion" if nm == BASE_TYPE else f"rotor_types.{nm}.propulsion"
-        need(not (tp["prop"] and tp["prop_file"]), f"{where}: give prop (the name) or prop_file, not both")
+        need(sum(bool(tp[k]) for k in ("prop", "prop_file", "thrust_table")) <= 1,
+             f"{where}: give one of prop (the name), prop_file or thrust_table, not several")
         if tp["prop"]:
             try:
                 _lookup().PropSpec(tp["prop"])
@@ -653,7 +706,7 @@ def _lookup():
 
 
 def _has_prop(p):
-    return bool(p.get("prop") or p.get("prop_file"))
+    return bool(p.get("prop") or p.get("prop_file") or p.get("thrust_table"))
 
 
 def _type_propulsion(cfg, name):
@@ -666,7 +719,7 @@ def _type_propulsion(cfg, name):
     if name != BASE_TYPE:
         p.update(cfg["rotor_types"].get(name, {}).get("propulsion", {}))
         if _keeps_typed_rotor(cfg, name):
-            p.update(prop=None, prop_file=None)
+            p.update(prop=None, prop_file=None, thrust_table=None)
     return p
 
 
@@ -700,11 +753,11 @@ def _pitch_ratio(cfg, name, P, D, typed_prop):
     return wash.TYPICAL_PITCH_RATIO, "typical value"
 
 
-def resolve_rotor_types(cfg, base_dir=None):
+def resolve_rotor_types(cfg, base_dir=None, apply=True):
     """
     One flat record per rotor type: the top-level propeller/motor/arm/wake/geometry values with the type's own
     overrides on top.  Returns {name: spec}; the top-level rotor itself is called 'base'.
-    Types with a propulsion.prop_file get max thrust, c_tau, power curve and time constant from PyThrust.
+    Types with propulsion data get max thrust, c_tau, power curve and time constant from PyThrust (not with apply=False).
     """
     rho = float(cfg["power"]["air_density"])
     base_D = float(cfg["propeller"]["diameter"])
@@ -799,7 +852,8 @@ def resolve_rotor_types(cfg, base_dir=None):
         _need(0 < spec["arm_wall"] <= spec["D_arm"] / 2.0 and spec["arm_E"] > 0,
               f"{where}: arm.wall_thickness must be above 0 and at most half the arm diameter; youngs_modulus > 0")
         out[name] = spec
-    _apply_propulsion(cfg, out, base_dir)
+    if apply:
+        _apply_propulsion(cfg, out, base_dir)
     return out
 
 
@@ -850,7 +904,8 @@ def _apply_propulsion(cfg, types, base_dir=None):
                   counts=counts, battery=cfg["battery"], power=cfg["power"], hover_w=hover_w, base_dir=base_dir)
     files = []
     for t in inputs["types"].values():
-        files += [t["propulsion"].get("prop_file"), t["propulsion"].get("motor_file")]
+        files += [t["propulsion"].get("prop_file"), t["propulsion"].get("motor_file"),
+                  t["propulsion"].get("thrust_table")]
     files.append(cfg["battery"]["cell_file"])
     stamp = []
     for f in files:
@@ -943,8 +998,94 @@ def load_config(path=None):
                                       "(or write the config as .json)") from e
                 user = yaml.safe_load(fh) or {}
     cfg = _deep_merge(DEFAULT_CONFIG, user)
+    import autosize
+    if autosize.wanted(cfg):
+        cfg = _resolve_auto(cfg, user, os.path.dirname(os.path.abspath(path)) if path else os.getcwd())
     _check_config(cfg, user)
     return cfg
+
+
+AUTO = None         # what autosize.py chose (version 3.8); None when the battery is typed
+
+
+def _resolve_auto(cfg, user, base_dir):
+    """
+    Version 3.8: battery.pack, hub.size and hub.mass 'auto' become numbers before anything else reads the config.  Worker
+    processes re-import this file; they reuse the parent's choice through an environment variable.
+    """
+    global AUTO
+    import autosize
+    import hashlib
+    for sec, key, ok in (("battery", "pack", str), ("hub", "size", (list, tuple)), ("hub", "mass", (int, float))):
+        v = cfg[sec][key]
+        _need(v is None or v == "auto" or isinstance(v, ok), f"{sec}.{key} must be a value or 'auto', not {v!r}")
+    _need(cfg["battery"]["pack"], "hub.size / hub.mass 'auto' needs a battery: set battery.pack: auto, or type the pack")
+    trial = copy.deepcopy(cfg)                          # every other setting is checked first, with stand-ins for 'auto'
+    if trial["battery"]["pack"] == "auto":
+        _need(trial["battery"]["cell_file"] is None, "battery: give pack: auto or cell_file, not both")
+        trial["battery"].update(pack="4S 5000mAh 50C 500g", positions=None)
+    for k in ("size", "mass"):
+        if trial["hub"][k] == "auto":
+            trial["hub"][k] = copy.deepcopy(DEFAULT_CONFIG["hub"][k])
+    _check_config(trial, user)
+    types = resolve_rotor_types(trial, base_dir, apply=False)
+    ready = copy.deepcopy(trial)
+    ready["battery"], ready["hub"] = copy.deepcopy(cfg["battery"]), {**copy.deepcopy(cfg["hub"]), "position": trial["hub"]["position"]}
+    files = [autosize.DATABASE, cfg["battery"]["auto"]["database"], cfg["battery"]["auto"]["layout_from"]]
+    files += [t["propulsion"].get(k) for t in types.values() for k in ("thrust_table", "prop_file", "motor_file")]
+    stamp = [os.path.getmtime(p) for p in (os.path.join(base_dir, str(f)) for f in files if f) if os.path.isfile(p)]
+    key = hashlib.sha1(json.dumps([VERSION, ready, stamp, base_dir], sort_keys=True, default=str).encode()).hexdigest()
+    blob = {}
+    try:
+        blob = json.loads(os.environ.get("DRONE_OPT_AUTO") or "{}")
+    except ValueError:
+        pass
+    if blob.get("key") != key:
+        try:
+            done, found = autosize.resolve(ready, types, _type_counts(trial), base_dir)
+        except ValueError as e:
+            raise ValueError(f"Config problem: {e}") from None
+        blob = json.loads(json.dumps(dict(key=key, found=found, **{k: done[k] for k in ("battery", "hub", "components", "requirements")})))
+        # the workers need the choice, not the ranking (Windows allows 32767 characters in an environment variable)
+        os.environ["DRONE_OPT_AUTO"] = json.dumps({**blob, "found": found and {k: v for k, v in blob["found"].items() if k != "rows"}})
+    AUTO = blob["found"]
+    cfg.update({k: blob[k] for k in ("battery", "hub", "components", "requirements")})
+    return cfg
+
+
+def recheck_battery(rec):
+    """Version 3.8: the automatic choice again with a layout that opt.py scored.  Lines for the report."""
+    if AUTO is None:
+        return []
+    import autosize
+    base_dir = os.path.dirname(os.path.abspath(CONFIG_PATH)) if CONFIG_PATH else os.getcwd()
+    with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
+        user = json.load(fh) if CONFIG_PATH.lower().endswith(".json") else __import__("yaml").safe_load(fh)
+    cfg = copy.deepcopy(CFG)
+    raw = _deep_merge(DEFAULT_CONFIG, user)
+    cfg["battery"], cfg["requirements"] = copy.deepcopy(raw["battery"]), copy.deepcopy(raw["requirements"])
+    cfg["hub"] = {**copy.deepcopy(raw["hub"]), "position": _vec3(raw["hub"]["position"], "hub.position")}
+    cfg["components"] = [c for c in CFG["components"] if c["name"] != "electronics"] if raw["hub"]["mass"] == "auto" else CFG["components"]
+    found = autosize.choose(cfg, ROTOR_TYPES, _type_counts(CFG), base_dir, autosize.record_layout(rec, "this design"))
+    old, new = AUTO["best"], found["best"]
+    now = next((r for r in found["rows"] if r["label"] == old["label"]), None)
+    lines = ["Battery check with this layout instead of the typical one:"]
+    if now is not None and now.get("minutes") is not None:
+        lines.append(f"  {now['label']}: {now['minutes']:.1f} min estimated ({old['minutes']:.1f} before the search), hover "
+                     f"{now['power']:.0f} W ({old['power']:.0f} W before)")
+    if now is not None and now["problems"]:
+        lines.append("  With this layout it no longer passes: " + "; ".join(now["problems"]) + ".")
+    elif now is not None and (now["minutes"] >= found["target"] or not found["reached"]) and \
+            (new["label"] == old["label"] or (new["mass"] > 0.97 * now["mass"] if found["reached"] else new["minutes"] < 1.05 * now["minutes"])):
+        lines.append("  It is still the best pack of the list, or within a few percent of it.")
+        return lines
+    if new["label"] == old["label"]:
+        lines.append("  No other pack of the list does better.")
+    else:
+        lines.append(f"  A better pack for this layout: {new['label']} ({new['name']}), {new['minutes']:.1f} min, drone {new['mass']:.2f} kg"
+                     + ("." if found["reached"] else f"; no pack reaches {found['target']:g} min."))
+        lines.append("  To use it, set battery.auto.layout_from to this results file and run again.")
+    return lines
 
 
 CONFIG_PATH = find_config_path()
@@ -984,7 +1125,8 @@ RADIUS_MIN = min(t["r_min"] for t in ROTOR_TYPES.values())
 BOUND = max(t["r_max"] for t in ROTOR_TYPES.values())
 R_HUB = float(CFG["arm"]["hub_radius"])
 
-m_core = float(CFG["hub"]["mass"]) + battery_mass(CFG)   # the hub box carries the battery
+# the hub box carries the battery, unless battery.positions says where the packs are (version 3.8)
+m_core = float(CFG["hub"]["mass"]) + (battery_mass(CFG) if CFG["battery"]["positions"] is None else 0.0)
 d_clearance = float(CFG["geometry"]["clearance"])
 COM_TOLERANCE = float(CFG["geometry"]["com_tolerance"])
 COM_TARGET = np.array(CFG["geometry"]["com_target"], dtype=float)
@@ -1072,6 +1214,10 @@ SEED_CONFIGS = [
 # Boxes: index 0 is the hub (battery + electronics), the rest are the config's `components`
 _BOXES = [dict(name="hub", size=[float(v) for v in CFG["hub"]["size"]], position=CFG["hub"]["position"],
                mass=m_core, solid=True, blocks_wake=True)] + CFG["components"]
+if CFG["battery"]["positions"] is not None:                  # packs inside the hub: weight at their real places, nothing else
+    _BOXES = _BOXES + [dict(name=f"battery {i + 1}", size=[float(v) for v in CFG["battery"]["size"]], position=q,
+                            mass=battery_mass(CFG) / len(CFG["battery"]["positions"]), solid=False, blocks_wake=False)
+                       for i, q in enumerate(CFG["battery"]["positions"])]
 BOX_NAMES = [b["name"] for b in _BOXES]
 BOX_DIMS = np.array([b["size"] for b in _BOXES], dtype=float)
 BOX_HE = BOX_DIMS / 2.0
@@ -3813,6 +3959,10 @@ def counting_checks(n):
 def print_rotor_table(n, out=print):
     """One line per rotor type: what the search will actually use (after inheritance, scaling and coefficients)."""
     tab = rotor_table(n)
+    if AUTO is not None:
+        import autosize
+        for line in autosize.report(AUTO):
+            out(line)
     out(f"Rotor types on this drone ({n} rotors):")
     seen = []
     for i, nm in enumerate(tab.names):
@@ -3832,7 +3982,9 @@ def print_rotor_table(n, out=print):
         d = ROTOR_TYPES[nm]["derived"]
         if d is not None:
             f = d["full"]
-            out(f"             full throttle (all motors, battery at {100 * PROPULSION['pack']['max_thrust_charge']:.0f}% "
+            who = "all motors" if CFG["battery"]["max_thrust_load"] is None else \
+                f"one motor while the drone draws {float(CFG['battery']['max_thrust_load']):.0f} W"
+            out(f"             full throttle ({who}, battery at {100 * PROPULSION['pack']['max_thrust_charge']:.0f}% "
                 f"charge, {f['voltage']:.1f} V): {f['rpm']:.0f} rpm, {f['current']:.1f} A, {f['power']:.0f} W, "
                 f"throttle {f['throttle']:.2f} ({f['limit']})")
             pdata = d.get("prop_data")
@@ -3850,7 +4002,8 @@ def print_rotor_table(n, out=print):
         if pk.get("max_current") is not None:
             line += f", max {pk['max_current']:.0f} A"
         if pk.get("full_throttle_current") is not None:
-            line += f"; all motors at full throttle draw {pk['full_throttle_current']:.0f} A"
+            line += ("; all motors at full throttle draw" if CFG["battery"]["max_thrust_load"] is None else
+                     "; the hardest hover job draws") + f" {pk['full_throttle_current']:.0f} A"
         if battery_mass(CFG) > 0:
             line += f"; adds {battery_mass(CFG):.3f} kg to the hub"
         out(line)
@@ -4508,6 +4661,12 @@ def result_record(result, is_best, analysis):
         "rotors": rotor_rows(x, spin),
         "total_mass_kg": float(analysis["total_mass"]),
         "battery_mass_kg": battery_mass(CFG),
+        "battery_pack": CFG["battery"]["pack"],
+        "hub_size_m": [float(v) for v in CFG["hub"]["size"]],
+        "hub_position_m": [float(v) for v in CFG["hub"]["position"]],
+        "battery_positions_m": CFG["battery"]["positions"],
+        "automatic_battery": None if AUTO is None else {**{k: AUTO[k] for k in ("target", "reached", "valid", "layout")},
+                                                        **{k: AUTO["best"].get(k) for k in ("name", "count", "source", "minutes")}},
         "centre_of_mass_m": analysis["com_vector"].tolist(),
         "kappa": float(analysis["kappa"]),
         "hover_min_force_N": float(analysis["hover_min_force"]),
@@ -4706,6 +4865,7 @@ def evaluate_saved(path, do_plot=False):
         best = max(valid, key=lambda rec: rec["net_score"])
         best["is_overall_best"] = True
         print(f"Best valid design: {records.index(best) + 1} (net score {best['net_score']:.4f})")
+        print("\n".join(recheck_battery(best)))
     else:
         print("None of the saved designs is valid under the current settings.")
     # version 3.4: the re-scored numbers as JSON too (the parts finder reads them)
@@ -4798,7 +4958,9 @@ if __name__ == "__main__":
         if isinstance(spec, list) and args.N is not None and args.N != int(CFG["rotors"]["count"]):
             spec = "curated"   # the config's explicit patterns are for a different rotor count
         combs = build_spin_list(N, spec, num_spins, args.test_all_spins)
-    PLAIN_CUBE = (N == 8 and not UPRIGHT_JOB and TAB.uniform and len(BOX_NAMES) == 1)
+    # packs and electronics inside an automatic hub (version 3.8) do not make the drone less plain
+    inner = 0 if CFG["battery"]["positions"] is None else sum(b["name"].startswith("battery ") or b["name"] == "electronics" for b in _BOXES)
+    PLAIN_CUBE = (N == 8 and not UPRIGHT_JOB and TAB.uniform and len(BOX_NAMES) - inner == 1)
 
     if args.fast:
         num_runs = 1
@@ -5121,6 +5283,10 @@ if __name__ == "__main__":
 
                 fin = validate_and_report(result['res'].x, result['spin'], f)
                 json_results.append(result_record(result, is_best, fin))
+                if is_best:
+                    for line in recheck_battery(json_results[-1]):
+                        print(line)
+                        f.write(line + "\n")
 
                 if do_plot:
                     spin_str = "_".join(["1" if s > 0 else "0" for s in result['spin']])

@@ -25,7 +25,11 @@ licensed and kept unchanged in ./pythrust (see THIRD_PARTY_NOTICES.md).
 Version 3.5: the propeller can be named instead of given as a file (propulsion.prop: "APC 13x6.5E"; lookup.py
 finds and compares APC, UIUC and your own data), the battery can be given by its label (battery.pack:
 "6S 5000mAh 50C 750g"), and a motor's missing winding resistance / no-load current is estimated.
+
+Version 3.8: propulsion.thrust_table, the motor maker's own test table (volts, amps, thrust, rpm at some throttles with one
+propeller).  It replaces the propeller data and the motor's Kv under load: see read_thrust_table.
 """
+import csv
 import math
 import os
 import sys
@@ -43,6 +47,7 @@ from pythrust.battery.network import NetworkState                    # noqa: E40
 from pythrust.battery.state import BatteryState                      # noqa: E402
 from pythrust.io import read_apc, read_qprop_motor, read_uiuc_performance  # noqa: E402
 from pythrust.motor import MotorSpec                                 # noqa: E402
+from pythrust.propeller.table import PropellerDataPoint, TablePropeller  # noqa: E402
 from pythrust.propulsion import PropulsionSolver, SystemSpec         # noqa: E402
 import lookup                                                        # noqa: E402
 
@@ -70,6 +75,105 @@ def load_propeller(prop_file, diameter, base_dir="."):
     if "_static_" in name:
         return read_uiuc_performance(float(diameter), static=path)
     return read_apc(path)
+
+
+def has_data(p):
+    """True when a propulsion section names real propeller data (a name, a data file or the maker's test table)."""
+    return bool(p.get("prop") or p.get("prop_file") or p.get("thrust_table"))
+
+
+_TABLE_COLUMNS = (("throttle", ("throttle",)), ("voltage", ("volt",)), ("current", ("current", "amp")), ("rpm", ("rpm",)),
+                  ("thrust", ("thrust", "pull")), ("power", ("power", "watt")))
+
+
+def read_thrust_table(path, motor, r_total, rho, diameter):
+    """
+    A motor maker's thrust table -> (TablePropeller, MotorSpec with the Kv under load, info).
+
+    CSV with a header line; one propeller, one motor:
+
+        # propeller: T-Motor P49436-3        optional
+        throttle (%), voltage (V), current (A), rpm, thrust (g)
+        20, 24.0, 2.2, 12307, 194.5
+        ...
+
+    thrust in g, kg, N or lb; power (W) may replace current (or be added: then it is used); rpm may be left out, then it
+    follows from thrust ~ rpm^2 and the full-throttle row.  Power is what the battery side delivers.
+
+    How: the row with the most thrust is full throttle.  Its volts, amps and rpm give the Kv under load,
+    (V - I R) / rpm, usually 10-20% below the printed Kv.  In every row the motor current I_m follows from
+    P = (E + R I_m) I_m with E = rpm / Kv, and the shaft torque is (I_m - I_0) / Kv.  Those torques make the propeller table, so
+    the solver gives the measured power at the measured thrust, and carries it over to another battery voltage.  Losses that
+    the DC-motor model does not know (iron, ESC switching) end up in the torque, so c_tau is a few percent too high.
+    """
+    name = os.path.basename(str(path))
+    with open(path, encoding="utf-8-sig") as fh:
+        lines = [ln for ln in fh if ln.strip()]
+    notes = [ln.lstrip("# ").strip() for ln in lines if ln.startswith("#")]
+    rows = list(csv.reader(ln for ln in lines if not ln.startswith("#")))
+    if len(rows) < 4:
+        raise ValueError(f"thrust_table {name}: needs a header line and at least 3 rows")
+    head, col = [h.strip().lower() for h in rows[0]], {}
+    for i, h in enumerate(head):
+        for key, words in _TABLE_COLUMNS:
+            if key not in col and any(w in h for w in words) and "/" not in h:
+                col[key] = i
+                break
+    missing = [k for k in ("thrust", "voltage") if k not in col] + ([] if "current" in col or "power" in col else ["current (or power)"])
+    if missing:
+        raise ValueError(f"thrust_table {name}: no column for {', '.join(missing)} (found: {', '.join(head)})")
+    unit = lookup._unit_of(rows[0][col["thrust"]], "thrust") or "g"
+    if unit not in lookup._THRUST_UNITS:
+        raise ValueError(f"thrust_table {name}: unknown thrust unit in '{rows[0][col['thrust']]}'")
+    data = []
+    for j, r in enumerate(rows[1:]):
+        try:
+            v = {k: float(r[i]) for k, i in col.items()}
+        except (ValueError, IndexError):
+            raise ValueError(f"thrust_table {name}: row {j + 1} has a cell that is not a number: {','.join(r)}") from None
+        v["thrust"] *= lookup._THRUST_UNITS[unit]
+        v["power"] = v["power"] if "power" in col else v["voltage"] * v["current"]
+        if not all(math.isfinite(x) and x > 0 for x in v.values()):
+            raise ValueError(f"thrust_table {name}: row {j + 1} must have numbers above 0")
+        data.append(v)
+    data.sort(key=lambda v: v["thrust"])
+    if any(b["power"] <= a["power"] for a, b in zip(data, data[1:])):
+        raise ValueError(f"thrust_table {name}: power must rise with thrust (one motor and one propeller per file)")
+    top = data[-1]
+    i_top = top["power"] / top["voltage"]
+    e_top = top["voltage"] - i_top * r_total
+    if e_top <= 0.3 * top["voltage"]:
+        raise ValueError(f"thrust_table {name}: with {1000 * r_total:.0f} mOhm the motor would lose most of its voltage at full "
+                         "throttle; check motor_resistance and the table")
+    kv = motor.kv_rpm_per_v
+    if "rpm" in col:
+        if any(b["rpm"] <= a["rpm"] for a, b in zip(data, data[1:])):
+            raise ValueError(f"thrust_table {name}: rpm must rise with thrust")
+        kv = top["rpm"] / e_top
+        if not 0.5 < kv / motor.kv_rpm_per_v < 1.15:
+            raise ValueError(f"thrust_table {name}: full throttle gives {kv:.0f} rpm/V under load, but motor_kv is "
+                             f"{motor.kv_rpm_per_v:.0f}: is this the table of another motor, or is its top row not full throttle?")
+    else:
+        for v in data:
+            v["rpm"] = kv * e_top * math.sqrt(v["thrust"] / top["thrust"])
+    table = {}
+    for v in data:
+        e = v["rpm"] / kv
+        i_m = v["power"] / e if r_total <= 0 else (math.sqrt(e * e + 4.0 * r_total * v["power"]) - e) / (2.0 * r_total)
+        torque = 30.0 / (math.pi * kv) * (i_m - motor.no_load_current_a)
+        if torque <= 0.0:
+            raise ValueError(f"thrust_table {name}: at {v['thrust']:.1f} N the current is not above motor_no_load_current")
+        n = v["rpm"] / 60.0
+        table[v["rpm"]] = [PropellerDataPoint(j=0.0, ct=v["thrust"] / (rho * n ** 2 * diameter ** 4),
+                                              cp=2.0 * math.pi * torque / (rho * n ** 2 * diameter ** 5))]
+    spec = MotorSpec(kv_rpm_per_v=kv, resistance_ohm=motor.resistance_ohm, no_load_current_a=motor.no_load_current_a,
+                     current_max_a=motor.current_max_a)
+    text = (f"maker's test table {name}: {len(data)} rows, {data[0]['thrust']:.1f} to {top['thrust']:.1f} N at about "
+            f"{top['voltage']:.1f} V" + (f"; Kv under load {kv:.0f} (printed {motor.kv_rpm_per_v:.0f})" if "rpm" in col else
+                                         "; no rpm column: rpm estimated from the printed Kv"))
+    info = dict(summary=text, warnings=[], notes=notes[:4], thrust_range=[data[0]["thrust"], top["thrust"]],
+                chosen=dict(id="table:" + name, label=name, kind="measured", source="user"))
+    return TablePropeller(diameter, table), spec, info
 
 
 def prop_data_folders(p, base_dir="."):
@@ -299,6 +403,36 @@ def full_throttle(units, pack, rho, soc, extra_w=0.0):
     return v, pts, th, i_pack, limit
 
 
+def most_power(pack, soc):
+    """The most watts the pack gives at a state of charge, above its cutoff voltage and below its current limit."""
+    ocv, r_int = pack.thevenin(soc)
+    amps = min(pack.max_current, max(0.0, ocv - pack.cutoff_v) / r_int if r_int > 0.0 else math.inf)
+    return amps * (ocv - r_int * amps)
+
+
+def loaded_throttle(units, pack, rho, soc, load_w):
+    """
+    Version 3.8: the most thrust of ONE motor while the pack feeds load_w watts for the whole drone (the hardest hover job),
+    instead of every motor at full throttle at once, which no hover ever asks for.  The pack must be able to deliver load_w
+    above its cutoff voltage and below its current limit; ValueError when it cannot.  Same return values as full_throttle.
+    """
+    ocv, r_int = pack.thevenin(soc)
+    disc = ocv * ocv - 4.0 * r_int * load_w
+    v = 0.5 * (ocv + math.sqrt(disc)) if disc > 0.0 else 0.0
+    i_pack = load_w / v if v > 0.0 else math.inf
+    if v < pack.cutoff_v * (1.0 - 1e-9) or i_pack > pack.max_current * (1.0 + 1e-9):
+        raise ValueError(f"the battery gives at most {most_power(pack, soc):.0f} W at {100 * soc:.0f}% charge, "
+                         f"the hardest hover job needs {load_w:.0f} W")
+    pts, th, limit = {}, {}, {}
+    for u in units:
+        th[u.name], limit[u.name] = 1.0, "full throttle"
+        if u.at(1.0, v, rho).motor_current_a > u.i_limit * (1.0 + 1e-6):
+            th[u.name] = brentq(lambda s, u=u: u.at(s, v, rho).motor_current_a - u.i_limit, 0.02, 1.0, xtol=1e-6)
+            limit[u.name] = "motor current limit" if u.motor.current_max_a <= u.i_limit else "ESC current limit"
+        pts[u.name] = u.at(th[u.name], v, rho)
+    return v, pts, th, i_pack, limit
+
+
 def fit_power_curve(T, P):
     """
     Fit P = c0 + k T^p (c0 >= 0: no-load and ESC losses that do not depend on thrust; p > 1 keeps the thrust
@@ -323,6 +457,57 @@ def fit_power_curve(T, P):
 # -----------------------------------------------------------------------------
 # What opt.py needs
 # -----------------------------------------------------------------------------
+def build_units(types, counts, pack, base_dir=".", rho=1.225):
+    """One Unit per rotor type with propulsion data, and what the report says about its parts."""
+    units = []
+    extras = {}
+    for name, t in types.items():
+        p = t["propulsion"]
+        what = p.get("prop") or os.path.basename(str(p.get("thrust_table") or p.get("prop_file")))
+        prop, info = (None, None) if p.get("thrust_table") else find_propeller(p, t["D_prop"], base_dir)
+        if prop is not None and abs(prop.diameter_m - t["D_prop"]) > 0.03 * t["D_prop"]:
+            raise ValueError(f"rotor type '{name}': propeller.diameter is {t['D_prop']:.4f} m but "
+                             f"{what} is a {prop.diameter_m:.4f} m propeller")
+        p, motor_notes = lookup.estimate_motor(p, pack.nominal_voltage)
+        motor = load_motor(p, base_dir)
+        if prop is None:                      # version 3.8: the motor maker's test table
+            path = _path(p["thrust_table"], base_dir)
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"propulsion.thrust_table not found: {path}")
+            prop, motor, info = read_thrust_table(path, motor, motor.resistance_ohm + float(p.get("esc_resistance") or 0.0),
+                                                  rho, t["D_prop"])
+        extras[name] = dict(prop_data=info, motor_notes=motor_notes,
+                            motor=dict(kv=p.get("motor_kv"), resistance=p.get("motor_resistance"),
+                                       no_load_current=p.get("motor_no_load_current")))
+        units.append(Unit(name, counts[name], prop, motor, p,
+                          t["m_prop"], t["m_motor"], t["D_motor"], t["D_prop"]))
+    return units, extras
+
+
+def power_curve(u, T_fwd, v_nom, rho):
+    """
+    P = c0 + k T^p and c_tau of one unit, fitted over its thrust range at the supply voltage v_nom.
+    Returns (c0, k, p, c_tau, largest relative error of the fit, sampled operating points).
+    """
+    Ts, Ps, Qs, rows = [], [], [], []
+    for T in np.linspace(CURVE_LOW * T_fwd, T_fwd, CURVE_POINTS):
+        r = u.at_thrust(T, v_nom, rho)
+        if r is None:
+            continue
+        op, s = r
+        Ts.append(op.thrust_n)
+        Ps.append(op.battery_power_w)
+        Qs.append(op.torque_nm)
+        rows.append(dict(thrust=op.thrust_n, throttle=s, rpm=op.rpm, current=op.motor_current_a,
+                         power=op.battery_power_w, torque=op.torque_nm))
+    Ts, Ps, Qs = map(np.array, (Ts, Ps, Qs))
+    if len(Ts) < 4:
+        raise ValueError(f"rotor type '{u.name}': too few operating points for a power curve")
+    c0, k, p_exp, fit_err = fit_power_curve(Ts, Ps)
+    c_tau = float(np.sum(Qs * Ts) / np.sum(Ts * Ts))
+    return c0, k, p_exp, c_tau, fit_err, rows
+
+
 def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=".", typed_power_w=0.0):
     """
     types:   {name: dict(propulsion=..., D_prop, m_prop, m_motor, D_motor)} of the rotor types that have a
@@ -335,21 +520,7 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
     and hover numbers; and the pack (name, energy, voltage, current limit, flight-time table).
     """
     pack = Pack(battery_cfg, power_cfg, base_dir)
-    units = []
-    extras = {}
-    for name, t in types.items():
-        p = t["propulsion"]
-        prop, info = find_propeller(p, t["D_prop"], base_dir)
-        if abs(prop.diameter_m - t["D_prop"]) > 0.03 * t["D_prop"]:
-            what = p.get("prop") or os.path.basename(str(p["prop_file"]))
-            raise ValueError(f"rotor type '{name}': propeller.diameter is {t['D_prop']:.4f} m but "
-                             f"{what} is a {prop.diameter_m:.4f} m propeller")
-        p, motor_notes = lookup.estimate_motor(p, pack.nominal_voltage)
-        extras[name] = dict(prop_data=info, motor_notes=motor_notes,
-                            motor=dict(kv=p.get("motor_kv"), resistance=p.get("motor_resistance"),
-                                       no_load_current=p.get("motor_no_load_current")))
-        units.append(Unit(name, counts[name], prop, load_motor(p, base_dir), p,
-                          t["m_prop"], t["m_motor"], t["D_motor"], t["D_prop"]))
+    units, extras = build_units(types, counts, pack, base_dir, rho)
     out = dict(pack=dict(name=pack.name, energy_wh=pack.energy_wh, nominal_voltage=pack.nominal_voltage,
                          max_current=None if not math.isfinite(pack.max_current) else pack.max_current,
                          cell_model=pack.cell_model, series=pack.series, parallel=pack.parallel,
@@ -358,8 +529,14 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
 
     if units:
         # 1. max thrust: everything at full throttle together, the pack at max_thrust_charge
-        v_full, pts, th, i_pack, limit = full_throttle(units, pack, rho, pack.max_thrust_charge, typed_power_w)
-        if typed_power_w > 0.0:
+        load = battery_cfg.get("max_thrust_load")
+        if load is not None and pack.cell_model:
+            v_full, pts, th, i_pack, limit = loaded_throttle(units, pack, rho, pack.max_thrust_charge, float(load))
+            pack.notes.append(f"max thrust is that of one motor while the pack delivers {float(load):.0f} W for the whole drone "
+                              "(battery.max_thrust_load)")
+        else:
+            v_full, pts, th, i_pack, limit = full_throttle(units, pack, rho, pack.max_thrust_charge, typed_power_w)
+        if typed_power_w > 0.0 and load is None:
             pack.notes.append(f"the rotors without propulsion data load the pack with {typed_power_w:.0f} W at full "
                               "thrust (momentum theory from their typed numbers)")
         if "battery cutoff voltage" in limit.values():
@@ -377,22 +554,7 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
             if not (np.isfinite(T_fwd) and T_fwd > 0.0):
                 raise ValueError(f"rotor type '{u.name}': PyThrust found no full-throttle operating point "
                                  f"({pts[u.name].infeasible_reason}); check the motor, propeller and battery")
-            Ts, Ps, Qs, rows = [], [], [], []
-            for T in np.linspace(CURVE_LOW * T_fwd, T_fwd, CURVE_POINTS):
-                r = u.at_thrust(T, v_nom, rho)
-                if r is None:
-                    continue
-                op, s = r
-                Ts.append(op.thrust_n)
-                Ps.append(op.battery_power_w)
-                Qs.append(op.torque_nm)
-                rows.append(dict(thrust=op.thrust_n, throttle=s, rpm=op.rpm, current=op.motor_current_a,
-                                 power=op.battery_power_w, torque=op.torque_nm))
-            Ts, Ps, Qs = map(np.array, (Ts, Ps, Qs))
-            if len(Ts) < 4:
-                raise ValueError(f"rotor type '{u.name}': too few operating points for a power curve")
-            c0, k, p_exp, fit_err = fit_power_curve(Ts, Ps)
-            c_tau = float(np.sum(Qs * Ts) / np.sum(Ts * Ts))
+            c0, k, p_exp, c_tau, fit_err, rows = power_curve(u, T_fwd, v_nom, rho)
             # 3. time constant at a share of the hover weight
             T_h = float(np.clip(hover_weight_n / max(n_all, 1), CURVE_LOW * T_fwd, 0.9 * T_fwd))
             hov = u.at_thrust(T_h, v_nom, rho)
@@ -411,6 +573,10 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
             fp = pts[u.name]
             info = extras[u.name]["prop_data"]
             if info is not None:              # version 3.5: is the propeller run inside its data?
+                span = info.get("thrust_range")
+                if span and hov is not None and hov[0].thrust_n < 0.8 * span[0]:
+                    info["warnings"].append(f"hover needs about {hov[0].thrust_n:.1f} N per rotor, below the table's lowest row "
+                                            f"({span[0]:.1f} N): hover power is extrapolated")
                 levels = u.prop.rpm_levels
                 info["rpm_range"] = [float(levels[0]), float(levels[-1])]
                 if fp.rpm > 1.02 * levels[-1]:
