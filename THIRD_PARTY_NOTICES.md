@@ -34,3 +34,11 @@ This repository ships no propeller data. `lookup.py` downloads it, on first use,
 
 Earlier versions (3.4) included one APC file (`PER3_13x65E.dat`) and one UIUC file in `examples/data/`; they were
 removed in 3.5 and remain only in the git history.
+
+## Published measurements behind `wash.py` (numbers only, no data files or code copied)
+
+- Shape of the thrust loss in moving air: fitted to 1140 runs with airspeed from the UIUC Propeller Data Site (above).
+  Only the fitted numbers are in the code.
+- One propeller behind another: Aerospace 2024, 11(11), 865, https://doi.org/10.3390/aerospace11110865 (CC BY 4.0).
+- Propellers descending into their own stream: Flow 2023, 3, E7, https://doi.org/10.1017/flo.2022.31 (CC BY 4.0).
+- Comparison only: one quadrotor above another, https://arxiv.org/abs/2507.09463.

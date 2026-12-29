@@ -1,0 +1,28 @@
+# The motor is known first; opt.py picks the battery and sizes the hub (version 3.8).
+#   python autosize.py --config examples/auto_battery_5inch.yaml     the choice only, no search (seconds)
+#   python opt.py --config examples/auto_battery_5inch.yaml          the choice, then the layout search
+#
+# 8 reversible 5-inch rotors that hover at every angle, with the maker's test table of a 2207 1750KV motor.
+
+propeller: {diameter: 0.1255, mass: 0.0048, thickness: 0.011}
+motor: {diameter: 0.0275, height: 0.032, mass: 0.0373, max_thrust_reverse: 1}   # above 0 = reversible
+
+propulsion:
+  thrust_table: motor_tables/tmotor_v2207v3_1750kv_p49436.csv
+  motor_kv: 1750
+  motor_max_current: 34.6        # A, from the motor's listing
+  motor_rated_voltage: 22.2      # V: a 6S motor.  The battery gets the same number of cells
+  esc_max_current: 65
+
+battery:
+  pack: auto
+  auto: {flight_time_min: 10}    # minutes of hover you want
+
+hub:
+  size: auto
+  mass: auto                     # electronics + shell; or type everything in the hub except the battery
+
+hover_check:
+  torque_reserve: [0.3, 0.3, 0.3]   # N*m left for steering; the default 1.0 suits a bigger drone
+
+arm: {linear_density: 0.25}      # kg/m with motor mounts and screws (a bare 10 mm carbon tube has 0.06)
