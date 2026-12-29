@@ -50,7 +50,8 @@ CHEMISTRY_LABEL = {"lipo": "", "lihv": " HV", "liion": " Li-ion", "semisolid": "
 # resistance x capacity 5 to 12, mostly 6 to 8 mOhm Ah (opt.py's estimate for any LiPo is 15), and 26C to 55C, mostly 35C to 40C, as the
 # load that heats them by 35 K over a whole flight, whatever the label says.  Three Li-ion packs: 3C to 4C.
 RACE_C, RACE_MOHM_AH = 100.0, 8.0              # a LiPo label from this C rating on counts as a race pack; its resistance estimate
-STEADY_C = {"lipo": 35.0, "lihv": 35.0, "liion": 4.0}   # highest steady hover load, if the label promises more
+STEADY_C = {"lipo": 35.0, "lihv": 35.0, "liion": 4.0, "semisolid": 3.0}   # highest steady hover load, if the label promises more
+# (semi-solid: "Max Constant Current: 3C" on the makers' pages of packs sold as 10C; missing up to 3.8, so a 36 A pack was asked for 48 A)
 CLOSE = 0.85                                   # a pack that misses a check by less than 15% on a guessed layout still gets a search
 NEAR_LONGEST = 0.97                            # target out of reach: the lightest pack within 3% of the longest flight
 
@@ -643,7 +644,7 @@ def choose(cfg, types, counts, base_dir, layout=None):
         ceiling = max((ceiling_minutes(r, float(cfg["power"]["usable_fraction"])) for r in rows if r.get("_curve")), key=lambda t: t[0])
     return dict(best=best, rows=rows, target=target, reached=bool(enough), valid=bool(good), close=bool(not good and close), cells=cells, cells_from=cells_from,
                 layout=sizer.layout.source if sizer.layout else "typical layout (no search yet)", ceiling=ceiling,
-                tried=len(rows), margin=sizer.margin, typed_requirement=typed_target > 0,
+                tried=len(rows), margin=sizer.margin, upright=sizer.upright, typed_requirement=typed_target > 0,
                 power_from="typed" if not all(sizer.has_data.values()) else ("calculated" if sizer.calculated else "measured"))
 
 
@@ -730,7 +731,8 @@ def report(found, top=0):
            f"  hub     {mm(hub['size'])} (outside), shell {1000 * hub['shell_mass']:.0f} g"
            + (f", electronics {1000 * hub['electronics_mass']:.0f} g" if hub["electronics_mass"] > 0 else " (hub.mass as typed)"),
            f"  drone   {b['mass']:.3f} kg, rotors about {1000 * b['rotor_radius']:.0f} mm from the centre",
-           f"  hover   {b['power']:.0f} W, {b['hover_current']:.0f} A at the end of the flight, "
+           f"  hover   {b['power']:.0f} W " + ("standing upright (tilted costs more)" if found.get("upright") else "on average over the body directions")
+           + f", {b['hover_current']:.0f} A at the end of the flight, "
            f"about {b['minutes']:.1f} min; holds {b['reach']:.2f} x its weight at the worst angle ({found['margin']:g} needed)"]
     if found["reached"]:
         out.append(f"  The target of {found['target']:g} min is reached. It is now a must-have for the search.")

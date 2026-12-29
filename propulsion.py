@@ -526,6 +526,8 @@ def derive(types, counts, battery_cfg, power_cfg, rho, hover_weight_n, base_dir=
                          cell_model=pack.cell_model, series=pack.series, parallel=pack.parallel,
                          max_thrust_charge=pack.max_thrust_charge, notes=pack.notes, label_mass=pack.label_mass),
                types={})
+    if pack.cell_model:                       # version 3.8.1: what the pack can really feed when nearly empty
+        out["pack"]["most_power_w"] = most_power(pack, pack.max_thrust_charge)
 
     if units:
         # 1. max thrust: everything at full throttle together, the pack at max_thrust_charge

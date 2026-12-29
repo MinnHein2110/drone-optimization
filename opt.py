@@ -91,7 +91,7 @@ import wash
 # mass, max thrust and hub are worked out together, once, when the config is loaded; the search itself is unchanged.
 # propulsion.thrust_table takes the motor maker's own test table.  Without these settings every number is as in 3.7.
 
-VERSION = "3.8"
+VERSION = "3.8.1"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -3035,6 +3035,31 @@ def hover_power(G, total_mass, tab, payload=0.0, lever=None):
                 upright_thrusts=thrusts[0], thrusts=thrusts, flight_time_min=flight, attitudes=len(powers))
 
 
+def hover_power_all_round(G, total_mass, tab, count=60):
+    """
+    Version 3.8.1, report only: hover power over many more directions than the search looks at.  A search for flight time
+    tunes the layout to the few directions of hover_attitudes().  Upright jobs: leaning at the tilt limit, all the way round.
+    Others: evenly spread directions inside the limit.  Returns (mean, worst) [W], or None if a direction cannot be held.
+    """
+    helper = np.array([0.0, 1.0, 0.0]) if abs(UP_AXIS[1]) < 0.9 else np.array([-1.0, 0.0, 0.0])
+    e1 = np.cross(helper, UP_AXIS)
+    e1 = e1 / np.linalg.norm(e1)
+    e2 = np.cross(UP_AXIS, e1)
+    i = np.arange(count)
+    turn = i * np.pi * (3.0 - np.sqrt(5.0))
+    cos_t = np.full(count, np.cos(ATT_CAP)) if UPRIGHT_JOB else 1.0 - (1.0 - np.cos(ATT_CAP)) * (i + 0.5) / count
+    sin_t = np.sqrt(np.maximum(0.0, 1.0 - cos_t ** 2))
+    powers = []
+    for c, s, t in zip(cos_t, sin_t, turn):
+        d = c * UP_AXIS + s * (np.cos(t) * e1 + np.sin(t) * e2)
+        T, P = min_power_split(G, np.concatenate((total_mass * GRAVITY * d, np.zeros(3))), tab.t_lo, tab.t_fwd, tab.k_fwd,
+                               tab.k_rev, p_pow=tab.p_pow, offset=tab.power_offset)
+        if T is None:
+            return None
+        powers.append(P)
+    return float(np.mean(powers)), float(np.max(powers))
+
+
 def reference_power(tab, mass):
     """Least hover power of the same rotors all pointing straight up and sharing the weight (no limits): the ideal."""
     W = mass * GRAVITY
@@ -3737,9 +3762,14 @@ def seed_guess(spin, pos_mag, tilt_deg, swirl_sign, twist=0.0, order=None, style
             guess[1::5] = (guess[1::5] + twist + np.pi) % (2.0 * np.pi) - np.pi
         if order is not None:
             guess = guess.reshape((n, 5))[np.asarray(order)].ravel()
-    if not (tab.uniform and tab.free_tilt and LAYOUT is None):
+    if tab.uniform and tab.free_tilt and LAYOUT is None:
+        # Cube corners can fall inside a custom minimum radius. Check the same
+        # bounded layout that can actually be retained as a search result.
+        guess[::5] = np.clip(guess[::5], tab.r_min, tab.r_max)
+    else:
         b = np.array(design_bounds(n, angle_bound=np.pi))
-        guess = np.clip(guess, b[:, 0] + 1e-9, b[:, 1] - 1e-9)
+        inset = np.minimum(1e-9, (b[:, 1] - b[:, 0]) / 2.0)
+        guess = np.clip(guess, b[:, 0] + inset, b[:, 1] - inset)
     return guess
 
 
@@ -3948,8 +3978,20 @@ def counting_checks(n):
     if GOAL in ("efficiency", "flight_time") and not UPRIGHT_JOB:
         warnings.append(f"goal '{GOAL}' on an omnidirectional job solves 6 power problems per valid design; "
                         "expect a slower search.")
+    # version 3.8.1: how far the power numbers are from measured ones (December 2026 audit)
+    if GOAL in ("efficiency", "flight_time") or REQ_FLIGHT_MIN > 0.0:
+        for nm in sorted(set(tab.names)):
+            t = ROTOR_TYPES[nm]
+            if t["k_pow"] is None and t["D_prop"] < 0.18 and t["fm"] * t["eta"] > 0.42:
+                warnings.append(f"rotor type '{nm}': hover power comes from typed efficiencies ({t['fm']:g} x {t['eta']:g} = "
+                                f"{t['fm'] * t['eta']:.2f}). Makers' tests of 5-inch propellers give 0.28 to 0.39, so the real flight time "
+                                "is likely about a third shorter. Use propulsion.thrust_table, or type lower values.")
     if PROPULSION is not None:
         for nm, d in PROPULSION["types"].items():
+            if not str(((d.get("prop_data") or {}).get("chosen") or {}).get("id", "")).startswith("table:"):
+                warnings.append(f"rotor type '{nm}': worked out from the printed motor constants, not from a thrust test. Against makers' "
+                                "tests this gave about 20% too little power and up to 1.5 x too much full-throttle thrust. "
+                                "Use propulsion.thrust_table if you can get one.")
             if d["fit_error"] > 0.08:
                 warnings.append(f"rotor type '{nm}': the power curve fits PyThrust's points only within "
                                 f"{100 * d['fit_error']:.0f}%; hover power is that uncertain.")
@@ -4351,6 +4393,15 @@ def validate_and_report(res_x, spin, f=None):
             if REQ_FLIGHT_MIN > 0:
                 line += f" (required >= {REQ_FLIGHT_MIN:g})"
         output(line)
+        around = hover_power_all_round(analysis["wrench_matrix"], analysis["total_mass"], analysis["limits"])
+        if around is not None and (not UPRIGHT_JOB or ATT_CAP > 1e-6):
+            def minutes(w):
+                t = flight_minutes(w + AVIONICS_W)
+                return "" if t is None else f" ({t:.1f} min)"
+            what = (f"leaning at the {np.rad2deg(ATT_CAP):.0f} deg limit" if UPRIGHT_JOB
+                    else "over 60 directions, which the search did not tune for")
+            output(f"  The same hover {what}: {around[0]:.0f} W on average{minutes(around[0])}, "
+                   f"{around[1]:.0f} W in the worst direction{minutes(around[1])}")
         output(f"  Upright hover thrusts [N]: {np.round(pw['upright_thrusts'], 2).tolist()}")
         hov = hover_operating_points(tab, pw["upright_thrusts"])
         if hov is not None:
@@ -4365,6 +4416,19 @@ def validate_and_report(res_x, spin, f=None):
             if hov["battery_current_A"] is not None:
                 output(f"  Battery while hovering upright: {hov['battery_current_A']:.1f} A"
                        + (f", {hov['c_rate']:.1f} C per cell" if hov["c_rate"] is not None else ""))
+    most = PROPULSION["pack"].get("most_power_w") if PROPULSION is not None else None
+    if most is not None and pw is not None and CFG["battery"]["max_thrust_load"] is not None:
+        # version 3.8.1: the limits above let every motor reach its max thrust; the pack has to feed them all
+        output(f"  Battery limit: the pack gives at most {most:.0f} W when nearly empty. The max thrust assumes it feeds "
+               f"{float(CFG['battery']['max_thrust_load']):.0f} W; payload, side force, agility, contact force and the one-motor-out "
+               "numbers do not check the watts they need.")
+        if analysis["payload_kg"]:
+            heavy = hover_power(analysis["wrench_matrix"], analysis["total_mass"], analysis["limits"], analysis["payload_kg"],
+                                PAYLOAD_POS - com)
+            watts = float("inf") if heavy is None else heavy["worst"] + AVIONICS_W
+            if watts > most:
+                output(f"  WARNING: just hovering with that payload needs {watts:.0f} W, more than the pack gives: "
+                       "the payload number is too high for this battery.")
     mf = analysis["motor_failure"]
     if mf is not None:
         cap_txt = "every attitude" if FAIL_CAP >= np.pi - 1e-12 else f"within {np.rad2deg(FAIL_CAP):.0f} deg of upright"
@@ -4430,13 +4494,29 @@ def rotor_rows(res_x, spin):
     return rows
 
 
-class _SimpleResult:
-    """Lightweight container to preserve the best in-progress solution on Ctrl+C."""
-    def __init__(self, x):
-        self.x = np.copy(x)
-        self.fun = float('inf')
-        self.success = False
-        self.message = "Interrupted mid-run (recovered from generation callback)"
+class _SpinResult:
+    """Keep the strongest valid layout or, if none passes, the least violation."""
+    def __init__(self, spin):
+        self.spin = spin
+        self.best = None
+        self._rank = None
+
+    def consider(self, x, analysis):
+        feasible = bool(analysis["is_feasible"])
+        rank = (feasible, analysis["net_score"] if feasible else -total_violation(analysis))
+        if self._rank is None or rank > self._rank:
+            # Refinement may overwrite the optimizer's result in place.
+            self.best = {
+                "spin": self.spin, "res": SimpleNamespace(x=np.copy(x)),
+                "score": analysis["sigma_min_W"], "composite_score": analysis["composite_score"],
+                "net_score": analysis["net_score"], "feasible": feasible,
+            }
+            self._rank = rank
+
+
+def _best_feasible(records):
+    """Break ties in input order and leave all-failed batches without a winner."""
+    return max((r for r in records if r["feasible"]), key=lambda r: r["net_score"], default=None)
 
 
 def _worker_init(n_rotors):
@@ -4516,13 +4596,15 @@ def print_run_spread(runs):
         print(f"  The best runs agree within {100.0 * gap:.1f}%.")
 
 
-def preflight_seed_check(spin):
+def preflight_seed_check(spin, on_feasible=None):
     print("\nPre-flight seed check:")
     any_feasible = False
     for pos_m, tilt_d, sw_s in SEED_CONFIGS:
         g = seed_guess(spin, pos_m, tilt_d, sw_s)
         a = analyze_configuration(g, spin)
         any_feasible |= a["is_feasible"]
+        if a["is_feasible"] and on_feasible is not None:
+            on_feasible(g, a)
         print(
             f"  pos={pos_m:.3f} tilt={tilt_d:5.1f} swirl={sw_s:+.0f} | "
             f"nf={a['nf_violation']:.5f} overlap={a['overlap_penalty']:.2e} "
@@ -4530,7 +4612,7 @@ def preflight_seed_check(spin):
             f"feasible={a['is_feasible']}"
         )
     if not any_feasible:
-        print("  WARNING: no seed is feasible. DE will start with no feasible points.")
+        print("  WARNING: none of the fixed starting layouts is feasible.")
     return any_feasible
 
 
@@ -4860,9 +4942,8 @@ def evaluate_saved(path, do_plot=False):
             plot_configuration(r, u, spin, fin, filepath)
             print(f"Saved interactive 3D plot to {filepath}")
     # the best design under the CURRENT settings: valid first, then the net score (up to 3.5: simply the first one)
-    valid = [rec for rec in records if rec["feasible"]]
-    if valid:
-        best = max(valid, key=lambda rec: rec["net_score"])
+    best = _best_feasible(records)
+    if best is not None:
         best["is_overall_best"] = True
         print(f"Best valid design: {records.index(best) + 1} (net score {best['net_score']:.4f})")
         print("\n".join(recheck_battery(best)))
@@ -5000,61 +5081,30 @@ if __name__ == "__main__":
 
     print(f"Testing {len(combs)} spin configuration(s).")
 
-    overall_best_net = float('-inf')
-    overall_best_spin = None
-    overall_best_res = None
-
-    results_per_spin = []
+    dim = N * 5
+    num_pop = popsize * dim
+    num_seeded_slots = int(float(S["seed_fraction"]) * num_pop)
+    spin_results = []
     run_scores = []            # one record per run, saved with the results
     start_time = time.time()
 
-    spin = None
-    spin_best_res = None
-    least_bad_res = None
+    current = None
 
     try:
         for c_idx, spin in enumerate(combs):
+            LIVE_BEST_X = None
+            current = _SpinResult(spin)
+            spin_results.append(current)
             if len(combs) > 1:
                 print(f"\n=== Testing Spin Combination {c_idx+1}/{len(combs)}: {spin} ===")
             else:
                 print(f"Testing canonical spin combination: {spin}")
-            preflight_seed_check(spin)
+            preflight_seed_check(spin, current.consider if num_seeded_slots else None)
             print(f"Performing {num_runs} independent optimization run(s) for this spin...")
-
-            spin_best_net = float('-inf')
-            spin_best_composite = float('-inf')
-            spin_best_score = float('-inf')
-            spin_best_res = None
-
-            least_bad_penalty = float('inf')
-            least_bad_res = None
-            least_bad_score = float('-inf')
-            least_bad_composite = float('-inf')
 
             bounds = design_bounds(N)
             parallel_polish = bool(do_polish and pool is not None and num_runs > 1)
             de_results = []
-
-            def record_candidate(cand_res, analysis):
-                global spin_best_net, spin_best_composite, spin_best_score, spin_best_res
-                global overall_best_net, overall_best_spin, overall_best_res
-                global least_bad_penalty, least_bad_res, least_bad_score, least_bad_composite
-                if analysis['is_feasible'] and analysis['net_score'] > spin_best_net:
-                    spin_best_net = analysis['net_score']
-                    spin_best_composite = analysis['composite_score']
-                    spin_best_score = analysis['sigma_min_W']
-                    spin_best_res = cand_res
-                if analysis['is_feasible'] and analysis['net_score'] > overall_best_net:
-                    overall_best_net = analysis['net_score']
-                    overall_best_spin = spin
-                    overall_best_res = cand_res
-                if not analysis['is_feasible']:
-                    total_penalty = total_violation(analysis)
-                    if total_penalty < least_bad_penalty:
-                        least_bad_penalty = total_penalty
-                        least_bad_res = cand_res
-                        least_bad_score = analysis['sigma_min_W']
-                        least_bad_composite = analysis['composite_score']
 
             def note_run(i, analysis):
                 run_scores.append(dict(spin_number=c_idx + 1, run=i + 1, seed=base_seed + 1000 * c_idx + i,
@@ -5065,8 +5115,6 @@ if __name__ == "__main__":
                 LIVE_BEST_X = None
 
                 def solve_wrapper():
-                    dim = N * 5
-                    num_pop = popsize * dim
                     rng = np.random.default_rng(base_seed + 1000 * c_idx + i)
 
                     sampler = qmc.LatinHypercube(d=dim, seed=rng)
@@ -5091,7 +5139,7 @@ if __name__ == "__main__":
                     seeds = []
                     failed = []             # (score, layout) of the tries that break a rule
                     attempts = 0
-                    while len(seeds) < int(S["seeds_per_run"]) and attempts < int(S["seed_attempts"]):
+                    while num_seeded_slots and len(seeds) < int(S["seeds_per_run"]) and attempts < int(S["seed_attempts"]):
                         attempts += 1
                         # mixed rotors: also shuffle which rotor sits where (every second try keeps the tidy order)
                         order = rng.permutation(N) if (not TAB.uniform and attempts % 2 == 0) else None
@@ -5101,27 +5149,29 @@ if __name__ == "__main__":
                         if PLAIN_CUBE and attempts % 2 == 1:
                             twist = 0.0     # plain 8-rotor drone: every second start keeps the original cube orientation
                         candidate = seed_guess(spin, *random_seed_config(), twist=twist, order=order, style=style)
-                        if analyze_configuration(candidate, spin)["is_feasible"]:
+                        seed_analysis = analyze_configuration(candidate, spin)
+                        if seed_analysis["is_feasible"]:
+                            # keep the exact layout too: the noise added below can only lose it (version 3.8.1)
+                            current.consider(candidate, seed_analysis)
                             seeds.append(candidate)
                         elif not seeds:
                             failed.append((float(objective_function(candidate, spin)), candidate))
 
                     # No valid layout among them: start from the ones that miss the rules by the least (version 3.6;
                     # up to 3.5 only from the few fixed seed layouts, whatever they missed)
-                    if not seeds:
+                    if num_seeded_slots and not seeds:
                         fixed = [seed_guess(spin, pm, td, sw) for pm, td, sw in SEED_CONFIGS]
                         failed += [(float(objective_function(g, spin)), g) for g in fixed]
                         failed.sort(key=lambda item: item[0])
                         seeds = [g for _, g in failed[:int(S["seeds_per_run"])]]
                         print(f"  (no valid starting layout in {attempts} tries; starting from the {len(seeds)} that miss the rules by the least)")
-                    else:
+                    elif seeds:
                         print(f"  ({len(seeds)} feasible starting layouts found in {attempts} tries)")
 
                     # Scale noise properly: 5mm for r_mag, ~4-8 deg for angles (in radians)
                     noise_sigma = np.tile([0.005 * _SEED_SCALE, 0.07, 0.07, 0.12, 0.15], N)
 
                     # Fill part of init_pop with noisy variants of the feasible seeds
-                    num_seeded_slots = int(float(S["seed_fraction"]) * num_pop)
                     for slot in range(num_seeded_slots):
                         base_seed_x = seeds[slot % len(seeds)]
                         if slot < len(seeds):
@@ -5150,10 +5200,11 @@ if __name__ == "__main__":
                         return differential_evolution(objective_function, bounds, seed=rng, **de_kwargs)
 
                 res = solve_wrapper()
+                if do_polish:                # the refinement may only add to what the search found
+                    de_analysis = analyze_configuration(res.x, spin)
+                    current.consider(res.x, de_analysis)
 
                 if parallel_polish:
-                    de_analysis = analyze_configuration(res.x, spin)
-                    record_candidate(res, de_analysis)
                     print(f"  DE complete (run {i+1}/{num_runs}): obj={res.fun:.4f}, feasible={de_analysis['is_feasible']}")
                     de_results.append(res)
                 else:
@@ -5165,7 +5216,7 @@ if __name__ == "__main__":
                         res.x, res.fun = _wrap_if_safe(res.x, float(res.fun), spin)
                     analysis = analyze_configuration(res.x, spin)
                     _print_run_summary(res, analysis)
-                    record_candidate(res, analysis)
+                    current.consider(res.x, analysis)
                     note_run(i, analysis)
 
             if parallel_polish and de_results:
@@ -5178,71 +5229,27 @@ if __name__ == "__main__":
                     analysis = analyze_configuration(px, spin)
                     print(f"--- Polished Run {i+1} / {len(de_results)} ---")
                     _print_run_summary(de_results[i], analysis)
-                    record_candidate(de_results[i], analysis)
+                    current.consider(px, analysis)
                     note_run(i, analysis)
             print_run_spread([r for r in run_scores if r["spin_number"] == c_idx + 1])
 
-            if spin_best_res is not None:
-                results_per_spin.append({
-                    'spin': spin,
-                    'score': spin_best_score,
-                    'composite_score': spin_best_composite,
-                    'res': spin_best_res,
-                    'feasible': True
-                })
-            elif least_bad_res is not None:
-                results_per_spin.append({
-                    'spin': spin,
-                    'score': least_bad_score,
-                    'composite_score': least_bad_composite,
-                    'res': least_bad_res,
-                    'feasible': False
-                })
+            if current.best is not None and current.best["feasible"]:
+                print(f"  Best valid net score for this spin pattern: {current.best['net_score']:.6f}")
 
         print(f"\nOptimization finished normally in {time.time() - start_time:.2f} seconds.")
     except KeyboardInterrupt:
         print(f"\n\nOptimization INTERRUPTED by user after {time.time() - start_time:.2f} seconds.")
         print("Saving partial results completed up to this point...")
-        if spin_best_res is None and least_bad_res is None and LIVE_BEST_X is not None and spin is not None:
-            recovered_res = _SimpleResult(LIVE_BEST_X)
-            recovered_analysis = analyze_configuration(LIVE_BEST_X, spin)
-            if recovered_analysis['is_feasible']:
-                spin_best_res = recovered_res
-                spin_best_score = recovered_analysis['sigma_min_W']
-                spin_best_composite = recovered_analysis['composite_score']
-                if recovered_analysis['net_score'] > overall_best_net:
-                    overall_best_net = recovered_analysis['net_score']
-                    overall_best_spin = spin
-                    overall_best_res = recovered_res
-            else:
-                least_bad_res = recovered_res
-                least_bad_score = recovered_analysis['sigma_min_W']
-                least_bad_composite = recovered_analysis['composite_score']
-
-        if spin_best_res is not None:
-            if not any(np.array_equal(r['spin'], spin) for r in results_per_spin):
-                results_per_spin.append({
-                    'spin': spin,
-                    'score': spin_best_score,
-                    'composite_score': spin_best_composite,
-                    'res': spin_best_res,
-                    'feasible': True
-                })
-        elif least_bad_res is not None:
-            if not any(np.array_equal(r['spin'], spin) for r in results_per_spin):
-                results_per_spin.append({
-                    'spin': spin,
-                    'score': least_bad_score,
-                    'composite_score': least_bad_composite,
-                    'res': least_bad_res,
-                    'feasible': False
-                })
+        if current is not None and LIVE_BEST_X is not None:
+            current.consider(LIVE_BEST_X, analyze_configuration(LIVE_BEST_X, current.spin))
     finally:
         if pool is not None:
             pool.close()
             pool.join()
 
     # --- EXPORT RESULTS ---
+    results_per_spin = [s.best for s in spin_results if s.best is not None]
+    overall_best = _best_feasible(results_per_spin)
     prefix = str(CFG["output"]["prefix"])
     json_results = []
     with open(f'{prefix}_results.txt', 'w') as f:
@@ -5253,10 +5260,7 @@ if __name__ == "__main__":
             f.write(header + "\n")
 
             for idx, result in enumerate(results_per_spin):
-                is_best = (
-                    overall_best_spin is not None and
-                    np.array_equal(result['spin'], overall_best_spin)
-                )
+                is_best = result is overall_best
                 msg = f"\n--- Result {idx+1}/{len(results_per_spin)} ---"
                 if not result.get('feasible', True):
                     msg += " [INFEASIBLE]"
@@ -5315,8 +5319,8 @@ if __name__ == "__main__":
         if bool(CFG["output"]["mixer_table"]):
             write_mixer_table(f'{prefix}_mixer.csv', json_results)
             print(f"Saved the mixer table to {prefix}_mixer.csv")
-        if bool(CFG["output"]["urdf"]) and overall_best_res is not None:
-            write_urdf(f'{prefix}_best.urdf', overall_best_res.x, overall_best_spin)
+        if bool(CFG["output"]["urdf"]) and overall_best is not None:
+            write_urdf(f'{prefix}_best.urdf', overall_best["res"].x, overall_best["spin"])
             print(f"Saved the best design as a simulator model to {prefix}_best.urdf")
 
     # Record exactly which settings produced these results

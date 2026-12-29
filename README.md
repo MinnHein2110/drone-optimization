@@ -1,4 +1,4 @@
-# opt.py version 3.8: any fully actuated multirotor, with real motor, propeller and battery data
+# opt.py version 3.8.1: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
@@ -97,11 +97,17 @@ What the numbers are worth:
 
 - **Power** is as good as the propeller data. With the maker's table the solver gives the maker's watts back; calculated
   propeller files were about 1.6 times too optimistic for a 5-inch FPV motor.
+- **Printed motor constants are much worse than a test table.** Against the makers' own thrust tests (10 motor + propeller sets) the numbers from Kv,
+  resistance and a propeller name gave 6% to 37% too little power and 1.3 to 1.7 times too much full-throttle thrust. Typed
+  efficiencies (`power.figure_of_merit` x `motor_efficiency`, 0.52 in the example) are 1.3 to 1.8 times too good for 5-inch propellers.
+- **3D (symmetric) propellers** need roughly 40% more power than normal ones for the same thrust. The table of a normal
+  propeller does not know that: 5.0 minutes becomes about 4.2.
+- **A flight-time job up to a tilt limit below 90 degrees** counts the power while standing upright. Holding the tilt costs more.
 - **Pack resistance** decides how strong small packs are. Four packs have values from an independent bench
   (https://batt.rotorama.cz/en). Other LiPo packs labelled 100C or more get 8 mOhm Ah / capacity, typical of the 16 race packs
   measured there; the rest get opt.py's general estimate. Put your own measurement in `cell_mohm`.
 - **C ratings** on labels are far too high for a whole flight. That bench found about 35C for race packs labelled 150C and 4C for
-  Li-ion, so hover may not draw more than that.
+  Li-ion, so hover may not draw more than that. Semi-solid packs are limited to the maker's 3C.
 - **Real packs** differ by a few percent from their data sheet. Weigh and measure yours, and leave room for plugs.
 - Reverse thrust and its power stay estimates (`propulsion.reverse_thrust_ratio`, `power.reverse_power_factor`).
 
@@ -184,7 +190,7 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.8).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.8.1).
 - `autosize.py`, `data/battery_packs.csv`: the automatic battery and hub, and the list of real packs (add your own rows).
 - `wash.py`: thrust lost in another rotor's air stream (the model, its sources and its limits are at the top of the file).
 - `propulsion.py`: the link to PyThrust (max thrust, drag torque, power curve, response time, flight-time table).

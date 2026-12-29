@@ -1,5 +1,5 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.8)
+#  drone_config.yaml  -  settings for opt.py (version 3.8.1)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)
@@ -360,7 +360,8 @@ search:
                             # was used is printed and saved in <prefix>_config_used.yaml)
   mutation: [0.3, 0.9]
   recombination: 0.5
-  seed_fraction: 0.6        # share of the first population built from valid starting layouts
+  seed_fraction: 0.6        # share of the first population built from perturbed starting layouts; the valid ones also
+                            # compete for the final result as they are, before any perturbation.  0 = off (version 3.8.1)
   seeds_per_run: 24
   seed_attempts: 200
   polish: both              # local refinement after differential evolution:

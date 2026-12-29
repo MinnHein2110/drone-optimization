@@ -12,7 +12,8 @@ All checks of opt.py in one command.
    (check_lookup.py: propeller names, data sources, battery labels, motor estimates), checks of the thrust lost in other
    rotors' streams (check_wash.py: against wind-tunnel numbers, symmetry, smoothness, the off switch), checks of the automatic battery and hub
    (check_autosize.py: against hand calculations, the maker's table and opt.py's own numbers) and search checks (check_search.py:
-   a short search, the final refinement, --evaluate, saved settings, refused settings, spin directions).
+   a short search, the final refinement, --evaluate, saved settings, refused settings, spin directions) and selection checks
+   (check_selection.py: an exact starting layout can win, ties, designs outside the bounds).
 2. Report consistency (check_reports.py, on tests/cases/ and tests/cases_reports/): a design that fails its job is
    never reported with a payload, a side force or a safety factor that says otherwise.
 3. Same numbers (only with --same): the same designs scored by the earlier file and by this one with
@@ -132,7 +133,7 @@ def engine_checks():
     warm = subprocess.run([sys.executable, "-c", "import sys; sys.argv = ['opt.py']; import opt; opt._worker_init(8)"],
                           cwd=os.path.dirname(NEW))      # compile once, not once per part
     cases = sorted(glob.glob(os.path.join(HERE, "cases", "*.json")), key=lambda c: "10rotors" not in c)   # longest first
-    jobs = [("check_search.py", None)] + [("check_engine.py", c) for c in cases]
+    jobs = [("check_search.py", None), ("check_selection.py", None)] + [("check_engine.py", c) for c in cases]
     return warm.returncode == 0 and in_parallel(run, jobs + [("check_propulsion.py", None), ("check_lookup.py", None), ("check_wash.py", None),
                                           ("check_autosize.py", None)])
 

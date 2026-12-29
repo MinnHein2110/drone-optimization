@@ -209,6 +209,9 @@ ok_rows = [r for r in s["auto"]["rows"] if not r["problems"] and r["minutes"] >=
 check("a target within reach: the lightest pack that does it, and it becomes a must-have",
       s["auto"]["reached"] and s["auto"]["best"]["mass"] == min(r["mass"] for r in ok_rows) and s["cfg"]["requirements"]["min_flight_time_min"] == 3,
       f"{s['auto']['best']['label']}, {s['auto']['best']['minutes']:.1f} min")
+semi = [p for p in au.load_packs() if p["chemistry"] == "semisolid"]
+check("no semi-solid pack may give more than the maker's constant 3C", semi and au.STEADY_C["semisolid"] == 3.0
+      and all(p["max_current"] and p["max_current"] <= 3.0 * p["capacity_ah"] + 1e-9 for p in semi), f"{len(semi)} packs")
 check("the cell count is asked for, never guessed", got["no_cells"][0] is None and "battery.auto.cells" in got["no_cells"][1])
 ty = got["typed"][0]
 check("a typed pack with an automatic hub", ty["auto"] is None and ty["cfg"]["battery"]["pack"].startswith("6S2P 2800")

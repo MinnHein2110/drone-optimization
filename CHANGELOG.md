@@ -1,3 +1,22 @@
+# opt.py 3.8.1: audit fixes (Dec 2026)
+
+- **Exact starting layouts can win.** The search used to add noise to every valid starting layout and lose the layout itself. The exact
+  ones, and the result before the final refinement, now compete for the final result. `search.seed_fraction: 0` switches the
+  starting layouts off. (Written in a local copy of 3.5, moved here with its checks: `tests/check_selection.py`.)
+- **Semi-solid packs had the wrong current limit.** "10C" on the label is a burst of a few seconds; the maker's constant limit is 3C.
+  A 12 Ah pack was asked for 48 A and may give 36 A. Flight times that were built on it were too long: 8 five-inch rotors held up to
+  45 degrees of tilt get about 9.8 minutes, not 13.3.
+- **New warnings** when power comes from typed efficiencies or from printed motor constants, with how far those were from the makers'
+  thrust tests, and when hovering with the reported payload needs more watts than the pack gives.
+- **Power away from the few directions the search looks at.** With a tilt limit below 90 degrees the flight time is for standing upright;
+  the report now also gives the power while leaning at the limit (a 45 degree layout: 11.8 minutes upright, 4.6 leaning). At every
+  angle the search tunes six directions; the report now adds the average over 60 (5.7 minutes became 5.2).
+- The report names the battery's highest power and says which numbers do not check it. The automatic battery says whether its watts are
+  for standing upright or an average over the body directions.
+
+Scores of a given layout are the same as in 3.8 and 3.7. Not fixed, only reported: payload, side force, agility, contact force and
+one-motor-out numbers still assume that the pack can feed them.
+
 # opt.py 3.8: the battery and the hub from the motor data (Dec 2026)
 
 New file `autosize.py`: with `battery.pack: auto` the battery is picked from 70 real packs (`data/battery_packs.csv`) for a
