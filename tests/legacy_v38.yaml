@@ -1,0 +1,4 @@
+# Settings that make version 3.9 score designs exactly the way versions 3.7 and 3.8 did.
+# Merge them into a config (tests/run_checks.py --same does this for a 3.7 or 3.8 opt.py) or copy them into your own file.
+power:
+  hover_attitude: average         # hover time is the average of six directions, not the best one
