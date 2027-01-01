@@ -1,74 +1,380 @@
-# Real packs, sizes and weights as printed by the maker or shop on the source page (read 29 Dec 2026). Check the page before buying.
-# Add your own rows: c_rating or max_current_a (continuous), chemistry lipo / lihv / liion / semisolid; cell_mohm = measured resistance per cell of the pack (optional).
-# The cell_mohm values are the worst cell at half charge, 3 s pulse, measured by the Rotorama Battery Benchmark (https://batt.rotorama.cz/en, read 29 Dec 2026).
-name,maker,series,parallel,capacity_mah,c_rating,max_current_a,mass_g,length_mm,width_mm,height_mm,chemistry,source,note,cell_mohm
-Tattu R-Line V5 3S 750,Tattu,3,1,750,150,,66,58,30,21,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 3S 850,Tattu,3,1,850,150,,73.5,58,30,23,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu FunFly 3S 1550,Tattu,3,1,1550,100,,127,74,35,26,lipo,https://gensace.de/collections/tattu-funfly,,
-Tattu 3S 2300 75C,Tattu,3,1,2300,75,,164,107,34,22,lipo,https://gensace.de/collections/fpv-classic,,
-Tattu 3S 10000 15C,Tattu,3,1,10000,15,,582,167,59,26,lipo,https://gensace.de/collections/uav-classic,,
-Tattu R-Line V5 4S 750,Tattu,4,1,750,150,,87,59,30,26,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 4S 850,Tattu,4,1,850,150,,98,60,32,31,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V6 4S 1000,Tattu,4,1,1000,160,,98,62,32,26,lipo,https://gensace.de/collections/tattu-rline-v6,,
-Tattu R-Line V5 4S 1300,Tattu,4,1,1300,150,,156,76,38,27,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 4S 1550,Tattu,4,1,1550,150,,173,76,39,31,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 4S 2000,Tattu,4,1,2000,150,,216,74,40,39,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu 4S 2300 75C,Tattu,4,1,2300,75,,212,108,34,29,lipo,https://gensace.de/collections/fpv-classic,,
-Tattu 4S 3700 45C,Tattu,4,1,3700,45,,361,136,44,29,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 5200 35C,Tattu,4,1,5200,35,,436.5,133,45,33.5,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 6750 25C,Tattu,4,1,6750,25,,620,135,44,42,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 8000 25C,Tattu,4,1,8000,25,,760,172,66,32,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 10000 30C,Tattu,4,1,10000,30,,935,177,66,39,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 12000 30C,Tattu,4,1,12000,30,,1057,193,72,37,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 16000 30C,Tattu,4,1,16000,30,,1351,192,77,44,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu 4S 22000 30C,Tattu,4,1,22000,30,,1677,208,92,42,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,
-Tattu R-Line V5 5S 2200,Tattu,5,1,2200,150,,292,108,42,34,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 6S 850,Tattu,6,1,850,150,,142,61,45,31,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 6S 1050,Tattu,6,1,1050,150,,186,76,39,33,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V5 6S 1200,Tattu,6,1,1200,150,,195,78,39,35,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu R-Line V6 ST 6S 1300,Tattu,6,1,1300,160,,200,76,39,33,lipo,https://gensace.de/collections/tattu-rline-v6,,5.59
-Tattu R-Line V5 6S 1400,Tattu,6,1,1400,150,,224,76,40,38,lipo,https://gensace.de/collections/r-line-v5,,5.95
-Tattu R-Line V6 ST 6S 1480,Tattu,6,1,1480,160,,221,76,38,36,lipo,https://gensace.de/collections/tattu-rline-v6,,4.99
-Tattu R-Line V6 SQ 6S 1480,Tattu,6,1,1480,160,,223,70,42,36,lipo,https://gensace.de/collections/tattu-rline-v6,,
-Tattu R-Line V5 6S 1480,Tattu,6,1,1480,150,,240,76,44,39,lipo,https://gensace.de/collections/r-line-v5,,
-CNHL Black 6S 1500,CNHL,6,1,1500,130,,251,81,40.5,39,lipo,https://chinahobbyline.com/products/cnhl-black-series-1500mah-22-2v-6s-100c-lipo-battery-with-xt60-plug,maker says 238 g; a buyer weighed 251 g: the heavier one is used,4.69
-Tattu R-Line V6 ST 6S 1600,Tattu,6,1,1600,160,,241,76,40,38,lipo,https://gensace.de/collections/tattu-rline-v6,,
-Tattu R-Line V6 SQ 6S 1600,Tattu,6,1,1600,160,,243,70,43,40,lipo,https://gensace.de/collections/tattu-rline-v6,,
-Tattu R-Line V6 ST 6S 1700,Tattu,6,1,1700,160,,250,78,40,38,lipo,https://gensace.de/collections/tattu-rline-v6,,
-Tattu R-Line V6 SQ 6S 1700,Tattu,6,1,1700,160,,250,71,42,41,lipo,https://gensace.de/collections/tattu-rline-v6,,
-Tattu R-Line V5 6S 1800,Tattu,6,1,1800,150,,284,77,53,37,lipo,https://gensace.de/collections/r-line-v5,,
-CNHL Black 6S 2000,CNHL,6,1,2000,100,,346,77,68,39,lipo,https://chinahobbyline.com/products/cnhl-black-series-2000mah-22-2v-6s-100c-lipo-battery-with-xt60-plug,,
-Tattu R-Line V5 6S 2200,Tattu,6,1,2200,150,,347,108,50,34,lipo,https://gensace.de/collections/r-line-v5,,
-CNHL G+Plus 6S 2200,CNHL,6,1,2200,70,,349,109,51,35,lipo,https://chinahobbyline.com/products/cnhl-gplus-series-2200mah-22-2v-6s-70c-lipo-battery-with-xt60-plug,,
-Auline V45 6S 3000 Li-ion,Auline,6,1,3000,,45,314,73,56,38,liion,https://oscarliang.com/auline-v45-6s-3000mah-s70-4500mah-li-ion-battery/,,
-CNHL G+Plus 6S 3000,CNHL,6,1,3000,70,,461,141,44,37,lipo,https://chinahobbyline.com/products/cnhl-gplus-series-3000mah-22-2v-6s-70c-lipo-battery-with-xt90-plug,,
-Tattu 6S 3300 35C,Tattu,6,1,3300,35,,540,138,44,44,lipo,https://lumenier.com/products/tattu-3300mah-6s-35c-lipo-battery,,
-Tattu Cinelifter 6S 3500,Tattu,6,1,3500,150,,572,139,47,43,lipo,https://gensace.de/collections/tattu-cinelifter,,
-Auline S70 6S 4500 Li-ion,Auline,6,1,4500,,70,428.7,78,65,44,liion,https://oscarliang.com/auline-v45-6s-3000mah-s70-4500mah-li-ion-battery/,,
-Tattu 6S 4500 25C,Tattu,6,1,4500,25,,650,138,52,42.5,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-CNHL Li-ion 6S1P 5000,CNHL,6,1,5000,,25,432,73.5,64.5,43,liion,https://chinahobbyline.com/collections/6s-21700-li-ion-batteries/products/cnhl-5000mah-21-6v-6s-21700-li-ion-battery-xt60,"limit = 25 A per cell, the cell's rating without a temperature cutoff (no pack rating given)",
-CNHL G+Plus 6S 5000,CNHL,6,1,5000,100,,721,146,53,48,lipo,https://chinahobbyline.com/products/cnhl-g-plus-5000mah-22-2v-6s-100c-lipo-battery-with-xt90-plug,,
-Tattu 6S 6000 35C,Tattu,6,1,6000,35,,885,148,59,45,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu Cinelifter 6S 6000,Tattu,6,1,6000,150,,941,162,62,45,lipo,https://gensace.de/collections/tattu-cinelifter,,
-CNHL G+Plus 6S 6000,CNHL,6,1,6000,100,,973,170,66,40,lipo,https://chinahobbyline.com/products/cnhl-g-plus-6000mah-22-2v-6s-100c-lipo-battery-with-xt90-plug,,
-Tattu 6S 7000 25C,Tattu,6,1,7000,25,,870,138,65,42,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu 6S 8000 25C,Tattu,6,1,8000,25,,1140,172,66,48,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu 6S 9000 25C,Tattu,6,1,9000,25,,1173,208,73,37,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-CNHL Li-ion 6S2P 10000,CNHL,6,2,10000,,50,852,149,66,44,liion,https://chinahobbyline.com/collections/6s-21700-li-ion-batteries/products/cnhl-10000mah-21-6v-6s-21700-li-ion-battery-xt60,"limit = 25 A per cell, the cell's rating without a temperature cutoff (no pack rating given)",
-Tattu 6S 10000 30C,Tattu,6,1,10000,30,,1360,177,66,58,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu HV 6S 11000,Tattu,6,1,11000,25,,1296,178,65,57,lihv,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu semi-solid 6S 12000,Tattu,6,1,12000,,36,876,194,71,32,semisolid,https://gensace.de/products/tattu-semi-solid-state-380wh-kg-12000mah-10c-22-2v-6s1p-lipo-battery-pack-with-xt90s-f-plug,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve,
-Tattu 6S 12000 30C,Tattu,6,1,12000,30,,1532,192,72,54,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-CNHL Li-ion 6S3P 15000,CNHL,6,3,15000,,75,1264,147,66,65,liion,https://chinahobbyline.com/collections/6s-21700-li-ion-batteries/products/cnhl-15000mah-21-6v-6s-21700-li-ion-battery-xt90,"limit = 25 A per cell, the cell's rating without a temperature cutoff (no pack rating given)",
-Tattu 6S 16000 30C,Tattu,6,1,16000,30,,1974,190,76,65,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu semi-solid 6S 17000,Tattu,6,1,17000,,51,1430,193,71,50,semisolid,https://gensace.de/products/tattu-semi-solid-state-300wh-kg-17000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f-plug,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve,
-Tattu HV 6S 17000,Tattu,6,1,17000,15,,1857,192,77,60,lihv,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu semi-solid 6S 22000,Tattu,6,1,22000,,60,1814,193,76,59,semisolid,https://gensace.de/collections/semi-solid-state/products/tattu-semi-solid-state-300wh-kg-22000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve,
-Tattu 6S 22000 30C,Tattu,6,1,22000,30,,2460,206,91,61,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu HV 6S 23000,Tattu,6,1,23000,25,,2474,208,91,62,lihv,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,
-Tattu semi-solid 6S 30000,Tattu,6,1,30000,,60,2406,212,92,62,semisolid,https://gensace.de/collections/semi-solid-state/products/tarbg3030k06s10x,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve,
-Tattu R-Line V5 8S 1050,Tattu,8,1,1050,150,,240,77,44,39,lipo,https://gensace.de/collections/r-line-v5,,
-Tattu Cinelifter 8S 6000,Tattu,8,1,6000,150,,1142,153,71,49,lipo,https://gensace.de/collections/tattu-cinelifter,,
-Tattu 8S 12000 30C,Tattu,8,1,12000,30,,1994,193,72,71,lipo,https://gensace.de/collections/uav-classic,,
-Tattu 8S 16000 30C,Tattu,8,1,16000,30,,2650,193,86,76,lipo,https://gensace.de/collections/uav-classic,,
-Tattu 12S 10000 30C,Tattu,12,1,10000,30,,2829.5,182,117,67,lipo,https://gensace.de/collections/uav-classic,,
+# Real packs, sizes and weights as printed by the maker or shop on the source page (read 29 Dec 2026 and 1 Jan 2027). Check the page before buying.
+# Add your own rows: c_rating or max_current_a (continuous), chemistry lipo / lihv / liion / semisolid. Everything after the source column is optional.
+# cell_mohm = measured resistance per cell of the pack: here the worst cell at half charge, 3 s pulse; steady_a = measured current that heats the pack by 35 K
+# over a whole flight; measured_mah = measured capacity (for information, not used). All three from the Rotorama Battery Benchmark (https://batt.rotorama.cz/en).
+# price = one pack in the shop's currency on the day it was read (from price_source, or source when that is empty). Prices and stock change: only a guide.
+# Packs whose printed numbers look too good are in battery_packs_to_check.csv, which the optimizer does not read.
+name,maker,series,parallel,capacity_mah,c_rating,max_current_a,mass_g,length_mm,width_mm,height_mm,chemistry,source,note,cell_mohm,steady_a,measured_mah,price,currency,price_source,stock
+Tattu R-Line V5 3S 750,Tattu,3,1,750,150,,66,58,30,21,lipo,https://gensace.de/collections/r-line-v5,,,,,11.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-750mah-11-1v-3s1p-150c-lipo-battery-with-xt30-plug,sold out
+Tattu R-Line V5 3S 850,Tattu,3,1,850,150,,73.5,58,30,23,lipo,https://gensace.de/collections/r-line-v5,,,,,12.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-v5-850mah-3s-11-1v-150c-lipo-battery-pack-with-xt30-plug,in stock
+Tattu FunFly 3S 1550,Tattu,3,1,1550,100,,127,74,35,26,lipo,https://gensace.de/collections/tattu-funfly,,,,,19.99,EUR,https://gensace.de/collections/tattu-funfly/products/tattu-funfly-series-1550mah-11-1v-100c-3s1p-lipo-battery-pack-with-xt60-plug-2500,in stock
+Tattu 3S 2300 75C,Tattu,3,1,2300,75,,164,107,34,22,lipo,https://gensace.de/collections/fpv-classic,,,,,24.99,EUR,https://gensace.de/collections/fpv-classic/products/tattu-2300mah-11-1v-75c-3s1p-lipo-battery-pack-with-xt60,in stock
+Tattu 3S 10000 15C,Tattu,3,1,10000,15,,582,167,59,26,lipo,https://gensace.de/collections/uav-classic,,,,,99.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-11-1v-15c-3s-10000mah-lipo-battery-pack,in stock
+Tattu R-Line V5 4S 750,Tattu,4,1,750,150,,87,59,30,26,lipo,https://gensace.de/collections/r-line-v5,,,,,14.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-750mah-14-8v-4s1p-150c-lipo-battery,sold out
+Tattu R-Line V5 4S 850,Tattu,4,1,850,150,,98,60,32,31,lipo,https://gensace.de/collections/r-line-v5,,,,,16.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-v5-850mah-14-8v-4s1p-150c-lipo-battery-pack-with-xt30-plug,
+iFlight Fullsend 850 4S 95C,iFlight,4,1,850,95,,97.5,60,30,30,lipo,https://pyrodrone.com/products/fullsend-4s-850mah-95c-lipo-battery-xt30,,,,,23.99,USD,,sold out
+GNB HV 880 4S 160C,GNB,4,1,880,160,,95,64,30,29,lihv,https://pyrodrone.com/products/gaoneng-gnb-4s-15-2v-880mah-160c-hv-lipo-battery-xt30,,,,,24.99,USD,,sold out
+Polytronics SP 900 4S 45C,Polytronics,4,1,900,45,,96,57,30,29,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100090168,,,,,26800,KRW,,in stock
+GNB 930 4S 120C,GNB,4,1,930,120,,100,65,30,30,lipo,https://pyrodrone.com/products/gaoneng-gnb-930mah-14-8v-4s-120c-lipo-battery-xt30,,,,,24.99,USD,,sold out
+Tattu R-Line V6 4S 1000,Tattu,4,1,1000,160,,98,62,32,26,lipo,https://gensace.de/collections/tattu-rline-v6,,,,,18.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/tattu-r-line-version-6-0-1000mah-14-8v-160c-4s1p-lipo-battery-pack-with-xt30-plug,in stock
+CNHL Black V2 1100 4S 130C,CNHL,4,1,1100,130,,140,78,38,21,lipo,https://chinahobbyline.com/products/cnhl-black-series-v-2-0-1100mah-14-8v-4s-130c-lipo-battery-with-xt60-plug,,,,,11.99,USD,,in stock
+CNHL Speedy Pizza V2 1200 4S 120C,CNHL,4,1,1200,120,,152,78,34,32,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-v2-0-1200mah-14-8-v-4s-120c-lipo-battery-with-xt60-plug,sold as a 2-pack: the price is half of it,,,,19.99,USD,,sold out
+CNHL Black V2 1300 4S 130C,CNHL,4,1,1300,130,,148,82,39,24,lipo,https://chinahobbyline.com/products/cnhl-black-series-v2-0-1300mah-14-8v-4s-130c-lipo-battery-with-xt60-plug,,,,,19.99,USD,,in stock
+Dogcom 1300 4S 150C,Dogcom,4,1,1300,150,,157,79,39.5,26,lipo,https://pyrodrone.com/products/dogcom-1300mah-4s-14-8v-150c-lipo-battery-xt60,,,,,36.99,USD,,in stock
+GNB HV 1300 4S 160C,GNB,4,1,1300,160,,138,81,38,24,lihv,https://pyrodrone.com/products/gaoneng-gnb-4s-15-2v-1300mah-160c-hv-lipo-battery-xt60,,,,,31.99,USD,,sold out
+HGLRC Kratos 1300 4S 120C,HGLRC,4,1,1300,120,,167.7,87,36,29,lipo,https://pyrodrone.com/products/hglrc-kratos-4s-14-8v-1300mah-120c-li-po-battery-xt60,,,,,38.99,USD,,sold out
+Polytronics SP 1300 4S 65C,Polytronics,4,1,1300,65,,150,74,34,30,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99986377,,,,,32000,KRW,,in stock
+Tattu R-Line V5 4S 1300,Tattu,4,1,1300,150,,156,76,38,27,lipo,https://gensace.de/collections/r-line-v5,,,,,24.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-5-0-1300mah-14-8v-150c-4s1p-lipo-battery-pack-with-xt60-plug,sold out
+Bonka U2 1380 4S 150C,Bonka,4,1,1380,150,,153,76,38,26,lipo,https://pyrodrone.com/products/bonka-u2-ultra-light-1380mah-4s-14-8v-150c-fpv-racing-lipo-battery,,,,,34.99,USD,,in stock
+GNB 1400 4S 160C,GNB,4,1,1400,160,,161,80,38,27,lipo,https://pyrodrone.com/products/gaoneng-gnb-4s-14-8v-1400mah-160c-lipo-battery-xt60,,,,,33.99,USD,,in stock
+Ovonic R-Line 1400 4S 130C,Ovonic,4,1,1400,130,,155,76.6,38.2,27,lipo,https://us.ovonicshop.com/products/ovonic-r-line-version-4-0-1400mah-4s-130c-14-8v-lipo-battery-with-xt60-plug-for-4s-fpv-racing-freestyle-drones,,,,,18.52,USD,,in stock
+GNB HV 1500 4S 120C,GNB,4,1,1500,120,,146,79,38,26,lihv,https://pyrodrone.com/products/gaoneng-gnb-1500mah-14-8v-4s-120c-lipo-battery-xt60,,,,,32.99,USD,,sold out
+Pyrodrone Graphene 1500 4S 130C,Pyrodrone,4,1,1500,130,,186,75,39,34,lipo,https://pyrodrone.com/products/pyrodrone-graphene-1500mah-4s-14-8v-130c-race-series-xt60,,,,,38.99,USD,,in stock
+GNB 1530 4S 160C,GNB,4,1,1530,160,,177,80,38,31,lipo,https://pyrodrone.com/products/gaoneng-gnb-1530mah-14-8v-4s-160c-lipo-battery-xt60,,,,,33.99,USD,,in stock
+CNHL Speedy Pizza 1550 4S 120C,CNHL,4,1,1550,120,,166,79,39,28,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-1550mah-14-8v-4s-lipo-battery-120c-with-xt60-plug,,,,,20.99,USD,,in stock
+CNHL Ultra Black 1550 4S 150C,CNHL,4,1,1550,150,,171,78,39,31,lipo,https://chinahobbyline.com/products/cnhl-ultra-black-1550mah-14-8v-4s-150c-lipo-battery-with-xt60-plug,,,,,29.99,USD,,sold out
+Dogcom UCELL 1550 4S 150C,Dogcom,4,1,1550,150,,181,80,39,28,lipo,https://pyrodrone.com/products/dogcom-1550mah-4s-14-8v-150c-ucell-series-lipo-battery-xt60,,,,,39.99,USD,,in stock
+GNB 1550 4S 100C,GNB,4,1,1550,100,,160,75,35,34,lipo,https://pyrodrone.com/products/gnb-1550mah-14-8v-4s-100c-lipo-battery-xt60,,,,,32.99,USD,,in stock
+GNB 1550 4S 120C,GNB,4,1,1550,120,,182,76,35,35,lipo,https://pyrodrone.com/products/gaoneng-gnb-1550mah-14-8v-4s-120c-lipo-battery-xt60,,,,,33.99,USD,,in stock
+Ovonic Rebel 1550 4S 150C,Ovonic,4,1,1550,150,,172.67,76.11,39.11,30.93,lipo,https://us.ovonicshop.com/products/2-pack-ovonic-rebel-4s-1550mah-150c-14-8v-lipo-battery-w-xt60-plug,sold as a 2-pack: the price is half of it,,,,16.50,USD,,sold out
+Tattu R-Line V5 4S 1550,Tattu,4,1,1550,150,,173,76,39,31,lipo,https://gensace.de/collections/r-line-v5,,,,,29.99,EUR,https://gensace.de/collections/r-line-v5/products/taa15504s15x6,in stock
+Bonka U2 1600 4S 150C,Bonka,4,1,1600,150,,188,76,39,30,lipo,https://pyrodrone.com/products/bonka-u2-ultra-light-1600mah-4s-14-8v-150c-fpv-racing-lipo-battery,,,,,41.99,USD,,in stock
+CNHL MiniStar 1800 4S 120C,CNHL,4,1,1800,120,,209,86,38.5,34,lipo,https://chinahobbyline.com/products/cnhl-ministar-series-1800mah-14-8v-4s-120c-lipo-battery-with-xt60-plug,,,,,18.99,USD,,in stock
+Ovonic R-Line 1800 4S 120C,Ovonic,4,1,1800,120,,198,74.2,38.7,34.9,lipo,https://us.ovonicshop.com/products/ovonic-1800mah-4s-120c-14-8v-r-line-version-3-0-lipo-battery-with-xt60-plug-for-fpv-racing-freestyle-drones,,,,,23.21,USD,,in stock
+Dogcom 1850 4S 150C,Dogcom,4,1,1850,150,,199,78,38,37,lipo,https://pyrodrone.com/products/dogcom-1850mah-4s-14-8v-150c-lipo-battery-xt60,,,,,45.99,USD,,in stock
+GNB 1850 4S 100C,GNB,4,1,1850,100,,190,75,39,34,lipo,https://pyrodrone.com/products/gaoneng-gnb-1850mah-14-8v-4s-100c-lipo-battery-xt60,,,,,36.99,USD,,in stock
+GNB HV 1850 4S 120C,GNB,4,1,1850,120,,180,80,39,32,lihv,https://pyrodrone.com/products/gaoneng-gnb-1850mah-15-2v-4s-hv-120c-lipo-battery-xt60,,,,,37.99,USD,,sold out
+CNHL Black 2000 4S 100C,CNHL,4,1,2000,100,,234,76,47,38,lipo,https://chinahobbyline.com/products/cnhl-black-series-2000mah-14-8v-4s-100c-lipo-battery-with-tx60-plug,,,,,19.99,USD,,in stock
+Tattu R-Line V5 4S 2000,Tattu,4,1,2000,150,,216,74,40,39,lipo,https://gensace.de/collections/r-line-v5,,,,,39.99,EUR,https://gensace.de/collections/r-line-v5/products/taa20004s15x6,in stock
+CNHL Black 2200 4S 40C,CNHL,4,1,2200,40,,211,106,34,28,lipo,https://chinahobbyline.com/products/cnhl-black-series-2200mah-14-8v-4s-40c-lipo-battery-with-xt60-plug,,,,,17.99,USD,,sold out
+CNHL Speedy Pizza 2200 4S 120C,CNHL,4,1,2200,120,,221,117,38,25,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-2200mah-4s-120c-lipo-battery,,,,,29.99,USD,,sold out
+Polytronics SP 2200 4S 45C,Polytronics,4,1,2200,45,,232,108,33,31,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99991234,,,,,37000,KRW,,in stock
+Vega Graphene 2200 4S 70C,Vega,4,1,2200,70,,239,105,34,34,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100005277,,,,,39000,KRW,,in stock
+Polytronics FX 2300 4S 80C,Polytronics,4,1,2300,80,,225,106,35,32,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094493,,,,,50000,KRW,,in stock
+Tattu 4S 2300 75C,Tattu,4,1,2300,75,,212,108,34,29,lipo,https://gensace.de/collections/fpv-classic,,,,,30.99,EUR,https://gensace.de/collections/fpv-classic/products/tattu-2300mah-14-8v-75c-4s1p-lipo-battery-pack-with-xt60,in stock
+Polytronics FX 2800 4S 50C,Polytronics,4,1,2800,50,,250,108,34,33,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100041869,,,,,52000,KRW,,in stock
+Pyrodrone Hyperjuice Li-ion 3000 4S 10C,Pyrodrone,4,1,3000,,30,205,68,37,37,liion,https://pyrodrone.com/products/pyrodrone-hyperjuice-3000mah-4s1p-li-ion-long-range-battery-xt60,the label says 10C but the page allows at most 30 A: 30 A is used,,,,61.99,USD,,in stock
+CNHL Li-ion 3200 4S 3C,CNHL,4,1,3200,3,,204,68,36,36,liion,https://chinahobbyline.com/products/cnhl-long-range-pack-3200mah-14-8v-4s-3c-18650-dlg-li-ion-battery-with-xt60-plug,,,,,22.99,USD,,sold out
+EP Power 3300 4S 55C,EP Power,4,1,3300,55,,350,137,44,27,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99995464,,,,,55000,KRW,,in stock
+Polytronics NSR 3400 4S 45C,Polytronics,4,1,3400,45,,334,140,43,28,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99998189,,,,,79000,KRW,,in stock
+CNHL 3700 4S 40C,CNHL,4,1,3700,40,,401,136,44,34,lipo,https://chinahobbyline.com/products/cnhl-3700mah-14-8v-4s-40c-lipo-battery-with-xt60-plug,,,,,33.99,USD,,sold out
+Tattu 4S 3700 45C,Tattu,4,1,3700,45,,361,136,44,29,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,54.99,EUR,https://gensace.de/collections/fpv-classic/products/tattu-3700mah-14-8v-45c-4s1p-lipo-battery-pack-with-xt60,in stock
+CNHL Black 4000 4S 65C,CNHL,4,1,4000,65,,440,155,45,32,lipo,https://chinahobbyline.com/products/cnhl-black-series-4000mah-14-8v-4s-65c-lipo-battery-with-ec5-plug,,,,,40.99,USD,,sold out
+Polytronics FX 4200 4S 80C,Polytronics,4,1,4200,80,,405,137,44,32,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094491,,,,,98000,KRW,,in stock
+Polytronics UKP 4200 4S 45C,Polytronics,4,1,4200,45,,415,139,43,35,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100004686,,,,,82000,KRW,,in stock
+EP Power 4400 4S 55C,EP Power,4,1,4400,55,,430,140,42,33,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99998344,,,,,79900,KRW,,in stock
+Polytronics FX 4700 4S 80C,Polytronics,4,1,4700,80,,487,158,49,30,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093087,,,,,108000,KRW,,in stock
+CNHL Black 5000 4S 65C,CNHL,4,1,5000,65,,562,147,51,38,lipo,https://chinahobbyline.com/products/cnhl-black-series-5000mah-14-8v-4s-65c-lipo-battery-with-xt90-plug,,,,,53.99,USD,,sold out
+Polytronics FX 5200 4S 50C,Polytronics,4,1,5200,50,,493,139,43,39,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100041872,,,,,88000,KRW,,in stock
+Polytronics FX 5200 4S 80C,Polytronics,4,1,5200,80,,574,157,49,36,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094488,,,,,114000,KRW,,in stock
+Tattu 4S 5200 35C,Tattu,4,1,5200,35,,436.5,133,45,33.5,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,,,,
+Vega Graphene 5200 4S 70C,Vega,4,1,5200,70,,497,153,45,34,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088204,,,,,88000,KRW,,in stock
+Pyrodrone Hyperjuice Li-ion 6000 4S2P 10C,Pyrodrone,4,2,6000,,30,391,74,68,37,liion,https://pyrodrone.com/products/pyrodrone-hyperjuice-6000mah-4s2p-li-ion-long-range-battery-xt60,the label says 10C but the page allows at most 30 A: 30 A is used,,,,112.99,USD,,in stock
+CNHL 6200 4S 30C,CNHL,4,1,6200,30,,608,156,45,44,lipo,https://chinahobbyline.com/products/cnhl-6200mah-14-8v-4s-30c-lipo-battery-with-xt90-plug,,,,,59.99,USD,,sold out
+Polytronics FX 6300 4S 45C,Polytronics,4,1,6300,45,,560,160,50,30,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100090169,,,,,118000,KRW,,in stock
+Polytronics KP 6300 4S 45C,Polytronics,4,1,6300,45,,590,152,48,37,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99994684,,,,,122000,KRW,,in stock
+Tattu 4S 6750 25C,Tattu,4,1,6750,25,,620,135,44,42,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,99.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-6750mah-14-8v-25c-4s1p-lipo-battery-with-xt90,sold out
+CNHL 8000 4S 30C,CNHL,4,1,8000,30,,803,171,69,36,lipo,https://chinahobbyline.com/products/cnhl-8000mah-14-8v-4s-30c-lipo-battery-with-xt90-plug,,,,,72.99,USD,,in stock
+Polytronics FX 8000 4S 35C,Polytronics,4,1,8000,35,,789,170,60,36,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092360,,,,,142000,KRW,,in stock
+Polytronics FX 8000 4S 80C,Polytronics,4,1,8000,80,,818,172,60,38,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092361,,,,,178000,KRW,,in stock
+Tattu 4S 8000 25C,Tattu,4,1,8000,25,,760,172,66,32,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,,,,
+Polytronics FX 10000 4S 30C,Polytronics,4,1,10000,30,,883,173,59,39,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088507,,,,,152000,KRW,,in stock
+Polytronics NSR 10000 4S 35C,Polytronics,4,1,10000,35,,827,166,53,44,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100002756,,,,,208000,KRW,,in stock
+Tattu 4S 10000 30C,Tattu,4,1,10000,30,,935,177,66,39,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,134.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-10000mah-14-8v-30c-4s1p-lipo-battery-pack-with-ec5-2396,sold out
+CNHL 12000 4S 20C,CNHL,4,1,12000,20,,1005,185,77,35,lipo,https://chinahobbyline.com/products/cnhl-12000mah-14-8v-4s-20c-lipo-battery-with-xt90-plug,,,,,87.99,USD,,in stock
+Tattu 4S 12000 30C,Tattu,4,1,12000,30,,1057,193,72,37,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,159.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-12000mah-14-8v-30c-4s1p-lipo-battery-pack-with-ec5-2303,in stock
+CNHL 16000 4S 15C,CNHL,4,1,16000,15,,1270,185,77,45,lipo,https://chinahobbyline.com/products/cnhl-16000mah-14-8v-4s-15c-lipo-battery-with-xt90-plug,,,,,119.99,USD,,in stock
+Polytronics UKP 16000 4S 30C,Polytronics,4,1,16000,30,,1360,176,85,45,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093822,,,,,164000,KRW,,sold out or order only
+Tattu 4S 16000 30C,Tattu,4,1,16000,30,,1364,192,77,44,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,two maker pages disagree (1351 g and 1364 g): the heavier one is used,,,,209.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-16000mah-14-8v-30c-4s1p-lipo-battery-pack-with-ec5-2250,sold out
+CNHL 20000 4S 15C,CNHL,4,1,20000,15,,1560,198,92,42,lipo,https://chinahobbyline.com/products/cnhl-20000mah-14-8v-4s-15c-lipo-battery-with-xt90-plug,,,,,149.99,USD,,in stock
+Tattu 4S 22000 30C,Tattu,4,1,22000,30,,1677,208,92,42,lipo,https://grepow.com/uav-battery/tattu-4s-lipo-drone-battery.html,,,,,,,,
+Tattu R-Line V5 5S 2200,Tattu,5,1,2200,150,,292,108,42,34,lipo,https://gensace.de/collections/r-line-v5,,,,,42.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-v5-2200-5s-150c-xt60,in stock
+CNHL MiniStar 850 6S 70C,CNHL,6,1,850,70,,153,64.5,46,30.5,lipo,https://chinahobbyline.com/products/cnhl-ministar-series-850mah-22-2v-6s-70c-lipo-battery-with-xt60-plug,,,,,20.99,USD,,in stock
+GNB HV 850 6S 120C,GNB,6,1,850,120,,130,64,40,30,lihv,https://pyrodrone.com/products/gaoneng-gnb-850mah-22-8v-6s-hv-120c-lipo-battery-xt30,,,,,35.99,USD,,sold out
+Ovonic 850 6S 150C,Ovonic,6,1,850,150,,146,59.8,45.7,30.7,lipo,https://us.ovonicshop.com/products/ovonic-11-1v-150c-850mah-6s-lipo-battery-with-xt30-plug-for-90-180mm-brushless-fpv-drones-cinelog-protek25,sold as a 2-pack: the price is half of it,,,,25.29,USD,,in stock
+Tattu R-Line V5 6S 850,Tattu,6,1,850,150,,142,61,45,31,lipo,https://gensace.de/collections/r-line-v5,,,,,19.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-v5-850mah-22-2v-6s1p-150c-lipo-battery-pack-with-xt30-plug,sold out
+GNB HV 880 6S 160C,GNB,6,1,880,160,,140,66,42,30,lihv,https://pyrodrone.com/products/gaoneng-gnb-6s-22-8v-880mah-160c-hv-lipo-battery-xt30,,,,,35.99,USD,,sold out
+GNB 930 6S 120C,GNB,6,1,930,120,,148,65,45,30,lipo,https://pyrodrone.com/products/gaoneng-gnb-930mah-22-2v-6s-120c-lipo-battery-xt30,,,,,35.99,USD,,in stock
+CNHL SPD Ultra 1050 6S 180C,CNHL,6,1,1050,180,,182,78,37,34,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-ultra-1050mah-22-2v-6s-180c-lipo-battery-with-xt60-plug,sold as a 2-pack: the price is half of it,,,,30.00,USD,,in stock
+CNHL Ultra Black 1050 6S 150C,CNHL,6,1,1050,150,,180,76,38,31,lipo,https://chinahobbyline.com/products/cnhl-ultra-black-1050mah-22-2v-6s-150c-lipo-battery-with-xt60-plug,,,,,31.99,USD,,sold out
+Ovonic R-Line 1050 6S 150C,Ovonic,6,1,1050,150,,186,77,38.8,34.2,lipo,https://us.ovonicshop.com/products/ovonic-r-line-version-5-0-1050mah-6s-22-2v-150c-lipo-battery-with-xt60-plug-for-6s-quad-fpv-racing-freestyle-drone,sold as a 2-pack: the price is half of it,,,,25.00,USD,,in stock
+Tattu R-Line V5 6S 1050,Tattu,6,1,1050,150,,186,76,39,33,lipo,https://gensace.de/collections/r-line-v5,,,,,29.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-v5-1050mah-22-4v-6s1p-150c-lipo-battery-pack-with-xt60-plug,sold out
+Bonka U2 1100 6S 130C,Bonka,6,1,1100,130,,182,75,34,34,lipo,https://pyrodrone.com/products/bonka-u2-ultra-light-1100mah-6s-22-2v-130c-fpv-racing-lipo-battery,,,,,42.99,USD,,in stock
+GNB 1100 6S 120C,GNB,6,1,1100,120,,190,76,38,35,lipo,https://pyrodrone.com/products/gaoneng-gnb-1100mah-22-2v-6s-120c-lipo-battery-xt60,,,,,38.99,USD,,in stock
+GNB HV 1100 6S 160C,GNB,6,1,1100,160,,177,82,38,30,lihv,https://pyrodrone.com/products/gaoneng-gnb-6s-22-8v-1100mah-160c-hv-lipo-battery-xt60,,,,,38.99,USD,,sold out
+Pyrodrone Graphene 1100 6S 75C,Pyrodrone,6,1,1100,75,,176,76,37,34,lipo,https://pyrodrone.com/products/pyrodrone-graphene-1100mah-6s-22-2v-75c-by-who-cares,,,,,35.99,USD,,in stock
+CNHL Speedy Pizza V2 1200 6S 120C,CNHL,6,1,1200,120,,208,80,45,35,lipo,https://chinahobbyline.com/products/cnhl-pizza-series-v2-0-1200mah-22-2v-6s-120c-lipo-battery-with-xt60-plug,sold as a 2-pack: the price is half of it,,,,26.99,USD,,sold out
+Ovonic Force 1200 6S 150C,Ovonic,6,1,1200,150,,198,76.8,39,34.9,lipo,https://us.ovonicshop.com/products/ovonic-force-extreme-6s-1200mah-150c-22-2v-lipo-battery-pack-w-xt60-plug,sold as a 2-pack: the price is half of it,,,,12.99,USD,,sold out
+Tattu R-Line V5 6S 1200,Tattu,6,1,1200,150,,195,78,39,35,lipo,https://gensace.de/collections/r-line-v5,,,,,32.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-5-0-1200mah-22-2v-150c-6s1p-lipo-battery-pack-with-xt60-plug,in stock
+CNHL MiniStar 1250 6S 70C,CNHL,6,1,1250,70,,209,78,44,34,lipo,https://chinahobbyline.com/products/cnhl-ministar-series-1250mah-22-2v-6s-70c-lipo-battery-with-xt60-plug,,,,,24.99,USD,,sold out
+Pyrodrone Graphene 1250 6S 75C,Pyrodrone,6,1,1250,75,,216,71,45,34,lipo,https://pyrodrone.com/products/pyro-drone-graphene-1250mah-6s-22-2v-75c,,,,,37.99,USD,,in stock
+CNHL MiniStar 1300 6S 120C,CNHL,6,1,1300,120,,214,82,39,36,lipo,https://batt.rotorama.cz/en/battery/cnhl-ministar-1300mah-6s-120c,"weight, resistance, steady current and capacity measured by the bench (212 g; the shop prints 214 g, used)",5.14,53,1186,21.79,EUR,,
+CNHL Racing 1300 6S 130C,CNHL,6,1,1300,130,,200,84,39,36,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094482,,,,,49900,KRW,,sold out or order only
+Dogcom UCELL 1300 6S 150C,Dogcom,6,1,1300,150,,220,80,39,35,lipo,https://batt.rotorama.cz/en/battery/dogcom-ucell-1300mah-6s-150c,"weight, resistance, steady current and capacity measured by the bench; size from https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100087293",5.20,72,1280,27.19,EUR,,
+GNB HV 1300 6S 120C,GNB,6,1,1300,120,,189,80,38,34,lihv,https://pyrodrone.com/products/gaoneng-gnb-1300mah-22-8v-6s-hv-120c-lipo-battery-xt60,,,,,42.99,USD,,sold out
+GNB HV 1300 6S 160C,GNB,6,1,1300,160,,198,82,38,35,lihv,https://pyrodrone.com/products/gaoneng-gnb-6s-22-8v-1300mah-160c-hv-lipo-battery-xt60,,,,,45.99,USD,,sold out
+Ovonic Rebel 1300 6S 130C,Ovonic,6,1,1300,130,,200,77,39,35,lipo,https://us.ovonicshop.com/products/2-ovonic-rebel-2-0-130c-6s-1300mah-lipo-battery-22-2v-pack-with-xt60-plug-for-fpv-racing,sold as a 2-pack: the price is half of it,,,,18.50,USD,,sold out
+Pyrodrone Graphene 1300 6S 130C,Pyrodrone,6,1,1300,130,,198,80,39,34,lipo,https://pyrodrone.com/products/pyrodrone-graphene-1300mah-6s-22-2v-130c-race-series-xt60,,,,,46.99,USD,,in stock
+RDQ 1300 6S 100C,RDQ,6,1,1300,100,,243,89,43,35,lipo,https://www.racedayquads.com/collections/6s-batteries/products/rdq-series-6s-1300mah-100c-fpv-lipo-battery,weight printed +/-1%,,,,47.99,USD,,sold out
+Tattu R-Line V6 ST 6S 1300,Tattu,6,1,1300,160,,200,76,39,33,lipo,https://gensace.de/collections/tattu-rline-v6,measured values: https://batt.rotorama.cz/en/battery/tattu-r-line-1300mah-6s-160c-v6-st,5.59,49,1274,36.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/taa13006s16st,sold out
+Vega Graphene 1300 6S 120C,Vega,6,1,1300,120,,225,69,47,34,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100005274,,,,,41500,KRW,,sold out or order only
+Bonka HEIM 1350 6S 200C,Bonka,6,1,1350,200,,220,75,41,39,lipo,https://pyrodrone.com/products/bonka-1350mah-200c-6s-heim-series-fpv-racing-lipo-battery,,,,,44.99,USD,,in stock
+CNHL SPD Pro 1350 6S 150C,CNHL,6,1,1350,150,,215,78,38,38,lipo,https://batt.rotorama.cz/en/battery/cnhl-spd-pro-1350mah-6s-150c,"weight, resistance, steady current and capacity measured by the bench",5.07,60,1263,33.89,EUR,,
+Dogcom UCELL 1350 6S 150C,Dogcom,6,1,1350,150,,232,80,39,37,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100087381,,,,,39900,KRW,,sold out or order only
+GNB 1350 6S 100C,GNB,6,1,1350,100,,211,72,45,34,lipo,https://pyrodrone.com/products/gnb-1350mah-22-2v-6s-100c-lipo-battery-xt60,,,,,36.99,USD,,in stock
+GNB 1350 6S 140C,GNB,6,1,1350,140,,235,83,43,39,lipo,https://batt.rotorama.cz/en/battery/gnb-1350mah-6s-140c,"weight, resistance, steady current and capacity measured by the bench",9.35,44,1322,36.59,EUR,,
+Bonka U2 1380 6S 150C,Bonka,6,1,1380,150,,225,76,38,38,lipo,https://pyrodrone.com/products/bonka-u2-ultra-light-1380mah-6s-22-25v-150c-fpv-racing-lipo-battery,,,,,44.99,USD,,in stock
+Bonka U2 1380 6S 180C,Bonka,6,1,1380,180,,237,83,41,37,lipo,https://pyrodrone.com/products/bonka-u2-ultra-light-1380mah-6s-22-2v-180c-fpv-racing-lipo-battery-xt60,,,,,52.99,USD,,in stock
+Dogcom 1380 6S 160C,Dogcom,6,1,1380,160,,221,80,39,36,lipo,https://batt.rotorama.cz/en/battery/dogcom-1380mah-6s-160c,"weight, resistance, steady current and capacity measured by the bench",6.28,51,1262,43.19,EUR,,
+Dogcom Pro 1380 6S 180C,Dogcom,6,1,1380,180,,209,81,39,33,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093104,,,,,59000,KRW,,in stock
+CNHL Ultra Black 1400 6S 150C,CNHL,6,1,1400,150,,239,78,39.5,39,lipo,https://chinahobbyline.com/products/cnhl-ultra-black-1400mah-22-2v-6s-150c-lipo-battery-with-xt60-plug,,,,,39.99,USD,,sold out
+GNB 1400 6S 120C,GNB,6,1,1400,120,,235,76,48,35,lipo,https://pyrodrone.com/products/gaoneng-gnb-1400mah-22-2v-6s-120c-lipo-battery-xt60,,,,,45.99,USD,,sold out
+GNB 1400 6S 160C,GNB,6,1,1400,160,,233,82,40,38,lipo,https://batt.rotorama.cz/en/battery/gnb-1400mah-6s-160c,"weight, resistance, steady current and capacity measured by the bench",5.69,60,1229,39.19,EUR,,
+Pyrodrone Graphene 1400 6S 130C,Pyrodrone,6,1,1400,130,,212,81,39,36,lipo,https://pyrodrone.com/products/pyrodrone-graphene-1400mah-6s-22-2v-150c-race-series-xt60,,,,,49.99,USD,,in stock
+Tattu R-Line V5 6S 1400,Tattu,6,1,1400,150,,224,76,40,38,lipo,https://gensace.de/collections/r-line-v5,measured values: https://batt.rotorama.cz/en/battery/tattu-r-line-1400mah-6s-150c-v5-2,5.95,50,1358,27.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-5-0-1400mah-22-2v-150c-6s1p-lipo-battery-pack-with-xt60-plug,in stock
+CNHL SPD Ultra 1480 6S 180C,CNHL,6,1,1480,180,,245,81,41.5,40,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-ultra-1480mah-22-2v-6s-180c-lipo-battery-with-xt60-plug,sold as a 2-pack: the price is half of it,,,,36.99,USD,,in stock
+Dogcom Pro 1480 6S 180C,Dogcom,6,1,1480,180,,223,81,39,36,lipo,https://batt.rotorama.cz/en/battery/dogcom-1480mah-180c-6s,"weight, resistance, steady current and capacity measured by the bench",3.69,58,1407,42.29,EUR,,
+Dogcom SBANG 1480 6S 160C,Dogcom,6,1,1480,160,,247,81,39,38,lipo,https://batt.rotorama.cz/en/battery/dogcom-1480mah-6s-160c-sbang-2,"weight, resistance, steady current and capacity measured by the bench; size from https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088200",4.92,82,1381,44.89,EUR,,
+Dogcom Ultra 1480 6S 150C,Dogcom,6,1,1480,150,,216,80,39,35,lipo,https://batt.rotorama.cz/en/battery/dogcom-1480mah-6s-150c-ultra,"weight, resistance, steady current and capacity measured by the bench",4.98,52,1415,40.69,EUR,,
+Ovonic Ultra 1480 6S 160C,Ovonic,6,1,1480,160,,223,77.21,39.47,38.25,lipo,https://us.ovonicshop.com/products/2-pack-ovonic-6s-1480mah-160c-22-2v-lipo-battery-w-xt60-plug,sold as a 2-pack: the price is half of it,,,,25.50,USD,,sold out
+Tattu R-Line V5 6S 1480,Tattu,6,1,1480,150,,240,76,44,39,lipo,https://gensace.de/collections/r-line-v5,,,,,35.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-5-0-1480mah-22-2v-150c-6s1p-lipo-battery-pack-with-xt60-plug,in stock
+Tattu R-Line V6 SQ 6S 1480,Tattu,6,1,1480,160,,223,70,42,36,lipo,https://gensace.de/collections/tattu-rline-v6,,,,,44.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/taa14806s16sq,in stock
+Tattu R-Line V6 ST 6S 1480,Tattu,6,1,1480,160,,221,76,38,36,lipo,https://gensace.de/collections/tattu-rline-v6,measured values: https://batt.rotorama.cz/en/battery/tattu-r-line-1480mah-6s-160c-v6-st,5.01,60,1423,44.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/taa14806s16st,sold out
+CNHL Black 6S 1500,CNHL,6,1,1500,130,,253,81,40.5,39,lipo,https://chinahobbyline.com/products/cnhl-black-series-1500mah-22-2v-6s-100c-lipo-battery-with-xt60-plug,maker says 238 g; a buyer weighed 251 g: the heavier one is used; measured values: https://batt.rotorama.cz/en/battery/cnhl-black-series-1500mah-6s-130c,4.65,59,1407,29.79,EUR,https://batt.rotorama.cz/en/battery/cnhl-black-series-1500mah-6s-130c,in stock
+CNHL MiniStar 1500 6S 120C,CNHL,6,1,1500,120,,238,81,40.5,39,lipo,https://chinahobbyline.com/products/cnhl-ministar-series-1500mah-22-2v-6s-120c-lipo-battery-with-xt60-plug,,,,,29.99,USD,,in stock
+EP Power 1500 6S 40C,EP Power,6,1,1500,40,,215,95,34,33,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99991272,,,,,55000,KRW,,in stock
+GNB HV 1500 6S 120C,GNB,6,1,1500,120,,218,79,38,38,lihv,https://pyrodrone.com/products/gaoneng-gnb-1500mah-22-8v-6s-120c-hv-lipo-battery-xt60,,,,,44.99,USD,,sold out
+GNB HV 1500 6S 160C,GNB,6,1,1500,160,,223,80,39,38,lihv,https://pyrodrone.com/products/gaoneng-gnb-1500mah-22-8v-6s-160c-hv-lipo-battery-xt60,,,,,45.99,USD,,sold out
+Polytronics UKP 1500 6S 60C,Polytronics,6,1,1500,60,,248,111,35,34,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99984995,,,,,54000,KRW,,in stock
+GNB 1530 6S 160C,GNB,6,1,1530,160,,253,80,45,38,lipo,https://pyrodrone.com/products/gaoneng-gnb-1530mah-22-2v-6s-160c-lipo-battery-xt60,,,,,44.99,USD,,sold out
+CNHL SPD Ultra 1550 6S 180C,CNHL,6,1,1550,180,,255,81,43.5,40,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-ultra-1550mah-22-2v-6s-180c-lipo-battery-with-xt60-plug,sold as a 2-pack: the price is half of it,,,,38.99,USD,,in stock
+CNHL Ultra Black 1550 6S 150C,CNHL,6,1,1550,150,,256,80,46,40,lipo,https://chinahobbyline.com/products/cnhl-ultra-black-1550mah-22-2v-6s-150c-lipo-battery-with-xt60-plug,,,,,40.99,USD,,sold out
+Dogcom 1550 6S 160C,Dogcom,6,1,1550,160,,260,78,43,38,lipo,https://pyrodrone.com/products/dogcom-yuki-edition-1550mah-6s-22-2v-160c-lipo-battery-xt60,,,,,57.99,USD,,sold out
+Dogcom HV 1550 6S 180C,Dogcom,6,1,1550,180,,210,82,39,33,lihv,https://batt.rotorama.cz/en/battery/dogcom-1550mah-hv-series-6s-180c,"weight, resistance, steady current and capacity measured by the bench",4.70,41,1487,,,,
+Dogcom UCELL 1550 6S 150C,Dogcom,6,1,1550,150,,259,80,42,39,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100087380,,,,,46500,KRW,,in stock
+Dogcom Ultra 1550 6S 150C,Dogcom,6,1,1550,150,,239,80,39,36,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100091999,,,,,58000,KRW,,in stock
+GNB 1550 6S 120C,GNB,6,1,1550,120,,259,76,53,35,lipo,https://pyrodrone.com/products/gaoneng-gnb-1550mah-22-2v-6s-120c-lipo-battery-xt60,,,,,49.99,USD,,in stock
+Ovonic 1550 6S 100C,Ovonic,6,1,1550,100,,274,72,57,35,lipo,https://us.ovonicshop.com/products/ovonic-100c-22-2v-1550mah-6s1p-xt60-lipo-battery,,,,,21.27,USD,,in stock
+Ovonic Force 1550 6S 150C,Ovonic,6,1,1550,150,,249,76.9,45,38.6,lipo,https://us.ovonicshop.com/products/ovonic-force-6s-1550mah-150c-22-2v-lipo-battery-w-xt60-plug,sold as a 2-pack: the price is half of it,,,,17.50,USD,,sold out
+Ovonic Ultra 1550 6S 160C,Ovonic,6,1,1550,160,,238.67,77.94,43.53,39.16,lipo,https://us.ovonicshop.com/products/2-pack-ovonic-6s-1550mah-160c-22-2v-lipo-battery-w-xt60-plug,sold as a 2-pack: the price is half of it,,,,21.50,USD,,sold out
+Vega Graphene 1550 6S 120C,Vega,6,1,1550,120,,245,73,51,36,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100083069,,,,,45000,KRW,,sold out or order only
+Bonka HEIM 1580 6S 200C,Bonka,6,1,1580,200,,253,75,46,39,lipo,https://pyrodrone.com/products/bonka-1580mah-200c-6s-heim-series-fpv-racing-lipo-battery,,,,,44.99,USD,,in stock
+Bonka U2 1600 6S 150C,Bonka,6,1,1600,150,,282,76,45,39,lipo,https://pyrodrone.com/products/bonka-u2-ultra-light-1600mah-6s-22-25v-150c-lipo-battery,,,,,49.99,USD,,in stock
+Dogcom Pro 1600 6S 180C,Dogcom,6,1,1600,180,,241,81,39,38,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093106,,,,,69900,KRW,,sold out or order only
+Pyrodrone Graphene 1600 6S 75C,Pyrodrone,6,1,1600,75,,250,74,52,34,lipo,https://pyrodrone.com/products/pyro-drone-graphene-1600mah-6s-22-2v-75c-by-who-cares,,,,,41.99,USD,,in stock
+Tattu R-Line V6 SQ 6S 1600,Tattu,6,1,1600,160,,243,70,43,40,lipo,https://gensace.de/collections/tattu-rline-v6,,,,,46.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/taa16006s16sq,in stock
+Tattu R-Line V6 ST 6S 1600,Tattu,6,1,1600,160,,241,76,40,38,lipo,https://gensace.de/collections/tattu-rline-v6,,,,,46.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/taa16006s16st,in stock
+CNHL SPD Ultra 1650 6S 180C,CNHL,6,1,1650,180,,263.5,81.5,43,41,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-ultra-1650mah-22-2v-6s-180c-lipo-battery-with-xt60-plug,sold as a 2-pack: the price is half of it,,,,40.99,USD,,in stock
+Dogcom HV 1650 6S 180C,Dogcom,6,1,1650,180,,225,81,39,36,lihv,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100095632,,,,,58000,KRW,,in stock
+Tattu R-Line V6 SQ 6S 1700,Tattu,6,1,1700,160,,250,71,42,41,lipo,https://gensace.de/collections/tattu-rline-v6,,,,,48.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/tattu-r-line-1700mah-160c-22-2v-6s1p-lipo-battery-pack-with-xt60-plug-1,in stock
+Tattu R-Line V6 ST 6S 1700,Tattu,6,1,1700,160,,250,78,40,38,lipo,https://gensace.de/collections/tattu-rline-v6,,,,,48.99,EUR,https://gensace.de/collections/tattu-rline-v6/products/tattu-r-line-1700mah-160c-22-2v-6s1p-lipo-battery-pack-with-xt60-plug,sold out
+Bonka UPSN 1800 6S 200C,Bonka,6,1,1800,200,,342,90,55,34,lipo,https://pyrodrone.com/products/bonka-1800mah-200c-6s-22-2v-upsn-series-fpv-racing-lipo-battery,,,,,63.99,USD,,in stock
+CNHL MiniStar 1800 6S 120C,CNHL,6,1,1800,120,,302,87,58,34,lipo,https://chinahobbyline.com/products/cnhl-ministar-series-1800mah-22-2v-6s-120c-lipo-battery-with-xt60-plug,,,,,33.99,USD,,sold out
+Ovonic R-Line 1800 6S 150C,Ovonic,6,1,1800,150,,285,76.8,51.9,38.4,lipo,https://us.ovonicshop.com/products/ovonic-r-line-5-0-1800mah-6s-150c-22-2v-lipo-battery-with-xt60-plug-for-fpv-racing-freestyle-long-range-drone,,,,,44.99,USD,,sold out
+Tattu R-Line V5 6S 1800,Tattu,6,1,1800,150,,284,77,53,37,lipo,https://gensace.de/collections/r-line-v5,,,,,44.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-5-0-1800mah-22-2v-150c-6s1p-lipo-battery-pack-with-xt60-plug,in stock
+Dogcom 1850 6S 150C,Dogcom,6,1,1850,150,,279,80,44,40,lipo,https://batt.rotorama.cz/en/battery/dogcom-1850mah-6s-150c,"weight, resistance, steady current and capacity measured by the bench",4.11,55,1763,,,,
+Dogcom HV 1850 6S 180C,Dogcom,6,1,1850,180,,249,83,40,39,lihv,https://batt.rotorama.cz/en/battery/dpgcom-1850mah-hv-series-6s-180c,"weight, resistance, steady current and capacity measured by the bench",3.65,50,1793,,,,
+GNB 1850 6S 100C,GNB,6,1,1850,100,,273,79,57,34,lipo,https://pyrodrone.com/products/gaoneng-gnb-1850mah-22-2v-6s-100c-lipo-battery-xt60,,,,,48.99,USD,,sold out
+GNB HV 1850 6S 120C,GNB,6,1,1850,120,,257,81,47,39,lihv,https://pyrodrone.com/products/gaoneng-gnb-1850mah-22-8v-6s-hv-120c-lipo-battery-xt60,,,,,50.99,USD,,sold out
+CNHL Black 6S 2000,CNHL,6,1,2000,100,,346,77,68,39,lipo,https://chinahobbyline.com/products/cnhl-black-series-2000mah-22-2v-6s-100c-lipo-battery-with-xt60-plug,,,,,38.99,USD,,
+CNHL Black 2200 6S 40C,CNHL,6,1,2200,40,,372,108,55,35,lipo,https://chinahobbyline.com/products/cnhl-black-series-2200mah-6s-22-2v-40c-lipo-battery-with-xt60-plug,,,,,26.99,USD,,in stock
+CNHL G+Plus 6S 2200,CNHL,6,1,2200,70,,349,109,51,35,lipo,https://chinahobbyline.com/products/cnhl-gplus-series-2200mah-22-2v-6s-70c-lipo-battery-with-xt60-plug,,,,,37.99,USD,,sold out
+CNHL Speedy Pizza 2200 6S 120C,CNHL,6,1,2200,120,,315,117,38,36,lipo,https://chinahobbyline.com/products/cnhl-speedy-pizza-2200mah-6s-120c-lipo-battery,,,,,39.99,USD,,in stock
+Ovonic Roam 2200 6S 150C,Ovonic,6,1,2200,150,,351,109,48.5,35,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-2200mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt60-plug-for-6-7-inch-long-range-6s-hd-cinelifter-fpv-quad,,,,,36.99,USD,,sold out
+Polytronics UKP 2200 6S 70C,Polytronics,6,1,2200,70,,347,107,48,35,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100084177,,,,,68000,KRW,,sold out or order only
+Pyrodrone Graphene 2200 6S 75C,Pyrodrone,6,1,2200,75,,365,105,51,35,lipo,https://pyrodrone.com/products/pyro-drone-graphene-2200mah-6s-22-25v-75c-by-who-cares,,,,,57.99,USD,,in stock
+Tattu R-Line V5 6S 2200,Tattu,6,1,2200,150,,347,108,50,34,lipo,https://gensace.de/collections/r-line-v5,,,,,48.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-v5-2200-6s-150c-xt60,in stock
+Vega Graphene 2200 6S 70C,Vega,6,1,2200,70,,343,102,49,35,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100047527,,,,,63000,KRW,,in stock
+CNHL 2450 6S 30C,CNHL,6,1,2450,30,,390,138,45,34,lipo,https://chinahobbyline.com/products/cnhl-2450mah-22-2v-6s-30c-lipo-battery-with-xt60-plug,,,,,37.99,USD,,sold out
+EP Power 2500 6S 55C,EP Power,6,1,2500,55,,350,115,51,34,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99995615,,,,,63000,KRW,,sold out or order only
+GNB 2600 6S 110C,GNB,6,1,2600,110,,400,109,54,34,lipo,https://pyrodrone.com/products/gaoneng-gnb-2600mah-22-2v-6s-110c-long-range-cinelifter-lipo-battery-xt60,,,,,63.99,USD,,sold out
+CNHL 2700 6S 40C,CNHL,6,1,2700,40,,454,138,45,40,lipo,https://chinahobbyline.com/products/cnhl-2700mah-22-2v-6s-40c-lipo-battery-with-xt60,,,,,33.99,USD,,in stock
+Ovonic Roam 2700 6S 100C,Ovonic,6,1,2700,100,,389.67,138.05,43.21,32.76,lipo,https://us.ovonicshop.com/products/ovonic-roam-6s-2700mah-100c-22-2v-lipo-battery-w-xt60-plug-2,,,,,38.99,USD,,sold out
+Ovonic Roam 2800 6S 150C,Ovonic,6,1,2800,150,,435,118,54,31,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-2800mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt60-plug-for-5-8-inch-long-range-6s-hd-cinelifter-x-class,,,,,42.99,USD,,sold out
+Polytronics FX 2800 6S 50C,Polytronics,6,1,2800,50,,370,108,49,34,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100041870,,,,,78000,KRW,,in stock
+Polytronics UKP 2800 6S 45C,Polytronics,6,1,2800,45,,410,108,55,35,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100003312,,,,,74000,KRW,,sold out or order only
+Auline V45 6S 3000 Li-ion,Auline,6,1,3000,,45,314,73,56,38,liion,https://oscarliang.com/auline-v45-6s-3000mah-s70-4500mah-li-ion-battery/,,,,,,,,
+CNHL G+Plus 6S 3000,CNHL,6,1,3000,70,,461,141,44,37,lipo,https://chinahobbyline.com/products/cnhl-gplus-series-3000mah-22-2v-6s-70c-lipo-battery-with-xt90-plug,,,,,,,,sold out
+Pyrodrone Hyperjuice Li-ion 3000 6S 10C,Pyrodrone,6,1,3000,,30,303,68,55,37,liion,https://pyrodrone.com/products/pyrodrone-hyperjuice-3000mah-6s1p-li-ion-long-range-battery-xt60,the label says 10C but the page allows at most 30 A: 30 A is used,,,,88.99,USD,,in stock
+CNHL 3300 6S 30C,CNHL,6,1,3300,30,,523,137,44,44,lipo,https://chinahobbyline.com/products/cnhl-3300mah-22-2v-6s-30c-lipo-battery-with-xt60-plug,,,,,43.99,USD,,in stock
+CNHL 3300 6S 40C,CNHL,6,1,3300,40,,498,137,44,43,lipo,https://chinahobbyline.com/products/cnhl-3300mah-22-2v-6s-40c-lipo-battery-with-xt60-plug,,,,,44.99,USD,,sold out
+EP Power 3300 6S 55C,EP Power,6,1,3300,55,,515,141,43,41,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99993335,,,,,89000,KRW,,sold out or order only
+Ovonic Roam 3300 6S 150C,Ovonic,6,1,3300,150,,471,139,43,40,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-3300mah-150c-22-2v-long-range-lipo-battery-with-xt90-plug-for-6-7inch-long-range-cinelifter-multirotor-x-class,,,,,46.99,USD,,sold out
+Pyrodrone Graphene 3300 6S 75C,Pyrodrone,6,1,3300,75,,585,136,46,43,lipo,https://pyrodrone.com/products/pyrodrone-graphene-3300mah-6s-22-2v-75c,,,,,89.99,USD,,in stock
+Tattu 6S 3300 35C,Tattu,6,1,3300,35,,540,138,44,44,lipo,https://lumenier.com/products/tattu-3300mah-6s-35c-lipo-battery,,,,,102.99,USD,,sold out
+Vega Graphene 3300 6S 35C,Vega,6,1,3300,35,,520,135,42,42,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100051572,,,,,85000,KRW,,in stock
+Vega Graphene 3300 6S 70C,Vega,6,1,3300,70,,574,132,46,43,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100051776,,,,,98000,KRW,,in stock
+CNHL Racing 3400 6S 100C,CNHL,6,1,3400,100,,590,91,72,50,lipo,https://chinahobbyline.com/products/cnhl-racing-series-3400mah-22-2v-6s-100c-lipo-battery-with-xt60-plug,,,,,55.99,USD,,in stock
+Polytronics NSR 3400 6S 45C,Polytronics,6,1,3400,45,,528,140,43,43,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99991235,,,,,108000,KRW,,in stock
+Bonka U2 3500 6S 120C,Bonka,6,1,3500,120,,571,138,45,44,lipo,https://pyrodrone.com/products/bonka-u2-series-3500mah-6s-22-2v-120c-long-range-cinelifter-lipo-battery-xt90,,,,,96.99,USD,,in stock
+Ovonic 3500 6S 130C,Ovonic,6,1,3500,130,,540,125,57,40,lipo,https://us.ovonicshop.com/products/ovonic-130c-3500mah-22-2v-6s-lipo-battery-with-xt60-plug-for-6s-rc-car-1-8-scale-vehicles-rc-airplane,,,,,,,,
+Ovonic Roam 3500 6S 150C,Ovonic,6,1,3500,150,,522,139,43,42.5,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-3500mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt60-plug-for-6-8-inch-long-range-x-class-6s-hd-cinelifter,,,,,48.99,USD,,sold out
+Tattu Cinelifter 6S 3500,Tattu,6,1,3500,150,,572,139,47,43,lipo,https://gensace.de/collections/tattu-cinelifter,,,,,109.99,EUR,https://gensace.de/collections/tattu-cinelifter/products/tattu-3500mah-22-2v-150c-6s1p-lipo-battery-pack-with-xt90,in stock
+CNHL 3700 6S 40C,CNHL,6,1,3700,40,,550,138,47,44,lipo,https://chinahobbyline.com/products/cnhl-3700mah-22-2v-6s-40c-lipo-battery-with-xt60-plug,,,,,49.99,USD,,sold out
+EP Power 3800 6S 55C,EP Power,6,1,3800,55,,575,138,47,43,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99998346,,,,,98000,KRW,,in stock
+CNHL 4000 6S 40C,CNHL,6,1,4000,40,,625,137,52,44,lipo,https://chinahobbyline.com/products/cnhl-4000mah-22-2v-6s-40c-lipo-battery-with-xt90-plug,,,,,54.99,USD,,sold out
+Dogcom Li-ion 4000 6S 10C,Dogcom,6,1,4000,10,,433.5,77,64,43,liion,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093107,,,,,65000,KRW,,sold out or order only
+Ovonic Roam 4000 6S 150C,Ovonic,6,1,4000,150,,566,134,47,43,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-4000mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt90-plug-for-7-10-inch-long-range-drone-multirotor-x-class,,,,,53.99,USD,,sold out
+Polytronics FX 4200 6S 50C,Polytronics,6,1,4200,50,,600,137,49,44,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100002747,,,,,112000,KRW,,sold out or order only
+Polytronics FX 4200 6S 80C,Polytronics,6,1,4200,80,,593,137,48,44,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094490,,,,,148000,KRW,,in stock
+Polytronics UKP 4200 6S 45C,Polytronics,6,1,4200,45,,607,139,50,43,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99994685,,,,,100000,KRW,,sold out or order only
+Auline S70 6S 4500 Li-ion,Auline,6,1,4500,,70,428.7,78,65,44,liion,https://oscarliang.com/auline-v45-6s-3000mah-s70-4500mah-li-ion-battery/,,,,,,,,
+CNHL 4500 6S 30C,CNHL,6,1,4500,30,,670,156,49,45,lipo,https://chinahobbyline.com/products/cnhl-4500mah-22-2v-6s-30c-lipo-battery-with-xt90-plug,,,,,58.99,USD,,sold out
+GNB 4500 6S 120C,GNB,6,1,4500,120,,640,160,49,42,lipo,https://pyrodrone.com/products/gaoneng-gnb-4500mah-22-2v-6s-120c-long-range-cinelifter-lipo-battery-xt90,,,,,131.99,USD,,in stock
+Ovonic Roam 4500 6S 150C,Ovonic,6,1,4500,150,,612,139,50,43,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-4500mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt90-s-anti-spark-plug-for-7-10-inch-long-range-drone-taurus-x8-6s-hd-cinelifter-multirotor-x-class,,,,,58.99,USD,,sold out
+Pyrodrone Graphene 4500 6S 120C,Pyrodrone,6,1,4500,120,,690,158,48,41,lipo,https://pyrodrone.com/products/pyrodrone-graphene-4500mah-6s-22-2v-120c-long-range-cinelifter-lipo-battery-xt90,,,,,149.99,USD,,in stock
+Tattu 6S 4500 25C,Tattu,6,1,4500,25,,650,138,52,42.5,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,,,,
+Polytronics FX 4700 6S 80C,Polytronics,6,1,4700,80,,709,158,49,43,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093023,,,,,158000,KRW,,in stock
+CNHL 5000 6S 20C,CNHL,6,1,5000,20,,710,141,50,48,lipo,https://chinahobbyline.com/products/cnhl-5000mah-22-2v-6s-20c-lipo-battery-with-xt90-plug,,,,,35.18,USD,,sold out
+CNHL 5000 6S 40C,CNHL,6,1,5000,40,,745,157,52,45,lipo,https://chinahobbyline.com/products/cnhl-5000mah-22-2v-6s-40c-lipo-battery-with-xt90-plug,,,,,59.99,USD,,sold out
+CNHL Black 5000 6S 65C,CNHL,6,1,5000,65,,790,146,56,51,lipo,https://chinahobbyline.com/products/cnhl-black-series-5000mah-22-2v-6s-65c-lipo-battery-with-xt90-plug,,,,,64.99,USD,,in stock
+CNHL G+Plus 5000 6S 70C,CNHL,6,1,5000,70,,734,149,51,49,lipo,https://chinahobbyline.com/products/cnhl-gplus-series-5000mah-22-2v-6s-70c-lipo-battery-with-xt90-plug,,,,,65.99,USD,,sold out
+CNHL G+Plus 6S 5000,CNHL,6,1,5000,100,,721,146,53,48,lipo,https://chinahobbyline.com/products/cnhl-g-plus-5000mah-22-2v-6s-100c-lipo-battery-with-xt90-plug,,,,,,,,
+CNHL Li-ion 6S1P 5000,CNHL,6,1,5000,,25,432,73.5,64.5,43,liion,https://chinahobbyline.com/collections/6s-21700-li-ion-batteries/products/cnhl-5000mah-21-6v-6s-21700-li-ion-battery-xt60,"limit = 25 A per cell, the cell's rating without a temperature cutoff (no pack rating given)",,,,89.99,USD,,
+EP Power 5000 6S 55C,EP Power,6,1,5000,55,,695,155,49,42,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99993334,,,,,159000,KRW,,sold out or order only
+MaxAmps Li-ion 6S 5000,MaxAmps,6,1,5000,,25,472,129,78,23,liion,https://maxamps.com/products/li-ion-5000-6s1p-21-6v-battery-pack,,,,,180,USD,,sold out
+Ovonic 5000 6S 120C,Ovonic,6,1,5000,120,,683,156,48,44,lipo,https://us.ovonicshop.com/products/ovonic-5000mah-6s-22-2v-120c-lipo-battery-pack-with-ec5-plug-for-rc-car-rc-truck-airplane-helicopter-boat-car-racing-rc-hobby,sold as a 2-pack: the price is half of it,,,,49.51,USD,,in stock
+CNHL Racing 5200 6S 90C,CNHL,6,1,5200,90,,763,161,49,46,lipo,https://chinahobbyline.com/products/cnhl-racing-series-5200mah-22-2v-6s-90c-lipo-battery-with-ec5-plug,,,,,76.99,USD,,sold out
+Ovonic 5200 6S 50C,Ovonic,6,1,5200,50,,699,138,55,42,lipo,https://us.ovonicshop.com/products/2-ovonic-6s-50c-22-2v-5200mah-lipo-battery-pack-with-ec5-plug-for-rc-plane-dji-quadcopter-rc-airplane-rc-helicopter-rc-car-truck-boat,sold as a 2-pack: the price is half of it,,,,38.49,USD,,in stock
+Ovonic Roam 5200 6S 150C,Ovonic,6,1,5200,150,,706,157,47,46,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-5200mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt90-s-anti-spark-plug-for-7-10-inch-long-range-drone-6s-hd-cinelifter-multirotor-x-class,,,,,60.99,USD,,sold out
+Polytronics FX 5200 6S 50C,Polytronics,6,1,5200,50,,722,139,58,43,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100041873,,,,,135000,KRW,,in stock
+Polytronics FX 5200 6S 80C,Polytronics,6,1,5200,80,,847,157,53,49,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094487,,,,,168000,KRW,,in stock
+Polytronics UKP 5200 6S 55C,Polytronics,6,1,5200,55,,746,155,48,46,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100053054,,,,,138000,KRW,,sold out or order only
+Vega Graphene 5200 6S 70C,Vega,6,1,5200,70,,751,154,51,44,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100051775,,,,,125000,KRW,,in stock
+Dogcom 5500 6S 150C,Dogcom,6,1,5500,150,,926,162,56,51,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092932,,,,,249000,KRW,,in stock
+Ovonic Roam 5500 6S 150C,Ovonic,6,1,5500,150,,759,138,61,43,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-6s-lipo-battery-5500mah-6s1p-150c-22-2v-long-range-lipo-battery-with-xt90-s-anti-spark-plug-for-6s-cinelifte-drone-multirotor-x-class,,,,,63.85,USD,,in stock
+Ovonic Roam 5600 6S 100C,Ovonic,6,1,5600,100,,759.33,161.55,47.93,45.85,lipo,https://us.ovonicshop.com/products/ovonic-roam-6s-5600mah-100c-22-2v-lipo-battery-w-xt90-plug-2,,,,,65.99,USD,,sold out
+Bonka PSN 6000 6S 120C,Bonka,6,1,6000,120,,870,155,54,48,lipo,https://pyrodrone.com/products/bonka-psn-series-6s-22-2v-120c-6000mah-long-range-cinelifter-lipo-battery-xt90,,,,,149.99,USD,,in stock
+CNHL Black 6000 6S 65C,CNHL,6,1,6000,65,,1000,155,64,46,lipo,https://chinahobbyline.com/products/cnhl-black-series-6000mah-22-2v-6s-65c-lipo-battery-with-ec5-plug,,,,,89.99,USD,,sold out
+CNHL G+Plus 6000 6S 70C,CNHL,6,1,6000,70,,913,171,69,39,lipo,https://chinahobbyline.com/products/cnhl-gplus-series-6000mah-22-2v-6s-70c-lipo-battery-with-ec5-plug,,,,,92.99,USD,,sold out
+CNHL G+Plus 6S 6000,CNHL,6,1,6000,100,,973,170,66,40,lipo,https://chinahobbyline.com/products/cnhl-g-plus-6000mah-22-2v-6s-100c-lipo-battery-with-xt90-plug,,,,,96.99,USD,,sold out
+Pyrodrone Hyperjuice Li-ion 6000 6S2P 10C,Pyrodrone,6,2,6000,,30,590,133,58,37,liion,https://pyrodrone.com/products/pyrodrone-hyperjuice-6000mah-6s2p-li-ion-long-range-battery-xt60,the label says 10C but the page allows at most 30 A: 30 A is used,,,,172.99,USD,,in stock
+Tattu 6S 6000 35C,Tattu,6,1,6000,35,,885,148,59,45,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,,,,
+Tattu Cinelifter 6S 6000,Tattu,6,1,6000,150,,941,162,62,45,lipo,https://gensace.de/collections/tattu-cinelifter,,,,,185.99,EUR,https://gensace.de/collections/tattu-cinelifter/products/tattu-6000mah-22-2v-150c-fpv-lipo-battery-with-as150-plug,in stock
+CNHL 6200 6S 30C,CNHL,6,1,6200,30,,892,157,66,45,lipo,https://chinahobbyline.com/products/cnhl-6200mah-22-2v-6s-30c-lipo-battery-with-xt90-plug,,,,,77.99,USD,,sold out
+CNHL Racing 6200 6S 90C,CNHL,6,1,6200,90,,879,163,46,46,lipo,https://chinahobbyline.com/products/cnhl-racing-series-6200mah-22-2v-6s-90c-lipo-battery-with-xt90-plug,,,,,85.99,USD,,in stock
+Polytronics FX 6200 6S 80C,Polytronics,6,1,6200,80,,860,153,54,48,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092366,,,,,208000,KRW,,in stock
+Polytronics FX 6300 6S 45C,Polytronics,6,1,6300,45,,830,160,50,46,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100090171,,,,,178000,KRW,,in stock
+Polytronics KP 6300 6S 45C,Polytronics,6,1,6300,45,,880,152,55,48,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99994341,,,,,192000,KRW,,in stock
+Tattu 6S 7000 25C,Tattu,6,1,7000,25,,870,138,65,42,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,139.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-lipo-6s-7000mah-22-2v-25c-battery-pack-with-xt90,in stock
+CNHL 8000 6S 30C,CNHL,6,1,8000,30,,1300,172,69,56,lipo,https://chinahobbyline.com/products/cnhl-8000mah-22-2v-6s-30c-lipo-battery-with-xt90-plug,,,,,93.99,USD,,sold out
+Dogcom Li-ion 8000 6S2P 10C,Dogcom,6,2,8000,10,,896,148,63,42,liion,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093108,,,,,115000,KRW,,in stock
+GNB Li-ion 8000 6S2P 10C,GNB,6,2,8000,10,,904,130,81,44,liion,https://pyrodrone.com/products/gaoneng-gnb-8000mah-22-2v-6s-10c-6s2p-made-with-samsung-21700-40t-long-range-cinelifter-lipo-battery-xt60,,,,,135.99,USD,,sold out
+Pilotix Li-ion 8000 6S2P,Pilotix,6,2,8000,10,,867,130,80,44,liion,https://batt.rotorama.cz/en/battery/pilotix-li-ion-8000mah-6s2p,"weight, resistance, steady current and capacity measured by the bench",10.55,25,7607,73.79,EUR,,
+Polytronics FX 8000 6S 35C,Polytronics,6,1,8000,35,,1080,180,58,46,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100082773,,,,,208000,KRW,,in stock
+Polytronics FX 8000 6S 80C,Polytronics,6,1,8000,80,,1182,172,60,56,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092367,,,,,248000,KRW,,in stock
+Racepow Li-ion 8000 6S2P,Racepow,6,2,8000,,32,858,130,77,43,liion,https://batt.rotorama.cz/en/battery/racepow-liion-8000mah-6s2p,"weight, resistance, steady current and capacity measured by the bench; no printed current limit: the measured steady current is used",8.38,32,7412,67.79,EUR,,
+Tattu 6S 8000 25C,Tattu,6,1,8000,25,,1140,172,66,48,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,159.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-8000mah-22-2v-25c-6s1p-lipo-battery-pack-with-ec5,in stock
+iFlight Fullsend LR Li-ion 8000 6S2P 5C,iFlight,6,2,8000,5,,840,145,64,43,liion,https://pyrodrone.com/products/iflight-fullsend-6s-8000mah-22-2v-6s2p-li-ion-battery-xt60,,,,,129.99,USD,,sold out
+MaxAmps Li-ion 6S2P 9000,MaxAmps,6,2,9000,,90,874,129,78,44,liion,https://maxamps.com/products/li-ion-9000-6s2p-21-6v-battery-pack,,,,,360,USD,,sold out
+Ovonic 9000 6S 35C,Ovonic,6,1,9000,35,,1100.33,209.54,74.34,33.04,lipo,https://us.ovonicshop.com/products/ovonic-6s-9000mah-35c-22-2v-lipo-battery-w-xt90-plug,,,,,96.99,USD,,sold out
+Tattu 6S 9000 25C,Tattu,6,1,9000,25,,1173,208,73,37,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,169.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-9000mah-22-2v-25c-6s1p-lipo-battery-pack-with-ec5,in stock
+CNHL Li-ion 6S2P 10000,CNHL,6,2,10000,,50,852,149,66,44,liion,https://chinahobbyline.com/collections/6s-21700-li-ion-batteries/products/cnhl-10000mah-21-6v-6s-21700-li-ion-battery-xt60,"limit = 25 A per cell, the cell's rating without a temperature cutoff (no pack rating given)",,,,149.99,USD,,sold out
+Polytronics FX 10000 6S 30C,Polytronics,6,1,10000,30,,1282,173,59,56,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088508,,,,,228000,KRW,,sold out or order only
+Polytronics NSR 10000 6S 35C,Polytronics,6,1,10000,35,,1265,165,61,60,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100003133,,,,,288000,KRW,,sold out or order only
+Racepow Li-ion RS50 10000 6S2P,Racepow,6,2,10000,,41,830,130,77,43,liion,https://batt.rotorama.cz/en/battery/racepow-liion-10000mah-6s2p-reliance-rs50,"weight, resistance, steady current and capacity measured by the bench; no printed current limit: the measured steady current is used",4.07,41,9941,123.19,EUR,,
+Tattu 6S 10000 30C,Tattu,6,1,10000,30,,1360,177,66,58,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,214.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-10000mah-22-2v-30c-6s1p-lipo-battery-pack-with-xt90-anti-spark-plug,in stock
+Tattu Plus 6S 10000 25C,Tattu,6,1,10000,25,,1466,186,70,63,lipo,https://www.grepow.com/uav-battery/tattu-plus-series-drone-battery.html,"smart pack; page prints one C rate, not marked continuous or burst",,,,,,,
+CNHL Extreme 10500 6S 120C,CNHL,6,1,10500,120,,1425,164,92,46,lipo,https://chinahobbyline.com/products/cnhl-innovation-rc-series-10500mah-22-2v-6s-120c-lipo-battery-with-qs8-plug,,,,,158.94,USD,,sold out
+MaxAmps 6S 11000,MaxAmps,6,1,11000,,165,1264,161,60,54,lipo,https://maxamps.com/products/lipo-11000-6s-22-2v-uav-battery-pack,,,,,570,USD,,sold out
+Tattu HV 6S 11000,Tattu,6,1,11000,25,,1296,178,65,57,lihv,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,219.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-11000mah-22-8v-hv-25c-6s1p-lipo-battery-pack-with-xt90-s-anti-spark-plug-2314,in stock
+CNHL 12000 6S 20C,CNHL,6,1,12000,20,,1455,185,77,51,lipo,https://chinahobbyline.com/products/cnhl-12000mah-22-2v-6s-20c-lipo-battery-with-xt90-plug,,,,,121.99,USD,,in stock
+Ovonic 12000 6S 15C,Ovonic,6,1,12000,15,,1785,191,76,57,lipo,https://us.ovonicshop.com/products/ovonic-12000mah-22-2v-6s-15c-lipo-battery-with-xt90-plug-for-uav-drone,,,,,129.99,USD,,sold out
+Polytronics Montage 12000 6S 30C,Polytronics,6,1,12000,30,,1585,190,75,53,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100095631,,,,,248000,KRW,,sold out or order only
+Polytronics NSR 12000 6S 35C,Polytronics,6,1,12000,35,,1525,183,78,50,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99998399,,,,,248000,KRW,,sold out or order only
+Tattu 6S 12000 30C,Tattu,6,1,12000,30,,1540,192,72,54,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,two maker pages disagree (1532 g and 1540 g): the heavier one is used,,,,239.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-12000mah-22-2v-30c-6s1p-uav-lipo-battery-pack-with-xt90-plug,sold out
+Tattu Plus 6S 12000 15C,Tattu,6,1,12000,15,,1670,202,76,61,lipo,https://www.grepow.com/uav-battery/tattu-plus-series-drone-battery.html,"smart pack; page prints one C rate, not marked continuous or burst",,,,,,,
+Tattu semi-solid 6S 12000,Tattu,6,1,12000,,36,876,194,71,32,semisolid,https://gensace.de/products/tattu-semi-solid-state-380wh-kg-12000mah-10c-22-2v-6s1p-lipo-battery-pack-with-xt90s-f-plug,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve,,,,267.34,EUR,,sold out
+CNHL Extreme 12500 6S 120C,CNHL,6,1,12500,120,,1682,165,110,46,lipo,https://chinahobbyline.com/products/cnhl-innovation-rc-series-12500mah-22-2v-6s-120c-lipo-battery-with-qs8-plug,,,,,196.99,USD,,sold out
+Polytronics semi-solid 12500 6S 10C,Polytronics,6,1,12500,,37.5,908,178,65,42,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093094,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,268000,KRW,,sold out or order only
+CNHL Li-ion 6S3P 15000,CNHL,6,3,15000,,75,1264,147,66,65,liion,https://chinahobbyline.com/collections/6s-21700-li-ion-batteries/products/cnhl-15000mah-21-6v-6s-21700-li-ion-battery-xt90,"limit = 25 A per cell, the cell's rating without a temperature cutoff (no pack rating given)",,,,219.99,USD,,
+CNHL 16000 6S 15C,CNHL,6,1,16000,15,,1862,185,77,66,lipo,https://chinahobbyline.com/products/cnhl-16000mah-22-2v-6s-15c-lipo-battery-with-xt90-plug,,,,,169.99,USD,,sold out
+EP Power 16000 6S 25C,EP Power,6,1,16000,25,,2024,184,74,68,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100000214,,,,,389000,KRW,,in stock
+Ecoflux 16000 6S 20C,Ecoflux,6,1,16000,20,,2035,184,76,72,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100084184,,,,,235000,KRW,,sold out or order only
+Fullymax 16000 6S 25C,Fullymax,6,1,16000,25,,2150,197,89,59,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094015,,,,,250000,KRW,,sold out or order only
+JPS 16000 6S 25C,JPS,6,1,16000,25,,2070,186,77,73,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100091566,,,,,250000,KRW,,sold out or order only
+Neonergy 16000 6S 25C,Neonergy,6,1,16000,25,,1834,196,78,62,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092304,,,,,225000,KRW,,sold out or order only
+Polytronics AG 16000 6S 25C,Polytronics,6,1,16000,25,,2060,186,78,71,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100087915,,,,,248000,KRW,,sold out or order only
+Polytronics FX 16000 6S 30C,Polytronics,6,1,16000,30,,2058,178,87,63,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100000666,,,,,268000,KRW,,sold out or order only
+Polytronics Montage 16000 6S 30C,Polytronics,6,1,16000,30,,2000,190,75,68,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100041874,,,,,278000,KRW,,sold out or order only
+Polytronics UKP 16000 6S 30C,Polytronics,6,1,16000,30,,1966,180,87,64,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093821,,,,,248000,KRW,,sold out or order only
+SuperNova 16000 6S 25C,SuperNova,6,1,16000,25,,2070,186,77,73,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100002025,,,,,250000,KRW,,sold out or order only
+Tattu 6S 16000 30C,Tattu,6,1,16000,30,,2005,190,76,65,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,two maker pages disagree (1974 g and 2005 g): the heavier one is used,,,,309.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-16000mah-22-2v-30c-6s1p-lipo-battery-pack-with-xt90-anti-spark-plug-2255,in stock
+Tattu Plus 6S 16000 15C,Tattu,6,1,16000,15,,2063,202,83,70,lipo,https://www.grepow.com/uav-battery/tattu-plus-series-drone-battery.html,"smart pack; page prints one C rate, not marked continuous or burst",,,,,,,
+Tattu HV 6S 17000,Tattu,6,1,17000,15,,1857,192,77,60,lihv,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,329.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-17000mah-22-8v-15c-6s1p-hv-high-voltage-lipo-battery-with-as150-xt150-plug,in stock
+Tattu semi-solid 6S 17000,Tattu,6,1,17000,,51,1432,193,71,50.5,semisolid,https://gensace.de/products/tattu-semi-solid-state-300wh-kg-17000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f-plug,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve; two maker pages disagree (1430 g and 1432 g): the heavier one is used,,,,334.72,EUR,,sold out
+Polytronics semi-solid 18000 6S 10C,Polytronics,6,1,18000,,54,1308,200,80,44,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093095,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,368000,KRW,,sold out or order only
+CNHL 20000 6S 15C,CNHL,6,1,20000,15,,2300,198,92,62,lipo,https://chinahobbyline.com/products/cnhl-20000mah-22-2v-6s-15c-lipo-battery-with-xt90-plug,,,,,219.99,USD,,in stock
+MaxAmps Li-ion 6S4P 20000,MaxAmps,6,4,20000,,100,1750,129,87,78,liion,https://maxamps.com/products/li-ion-20000-6s4p-21-6v-battery-pack,,,,,720,USD,,sold out
+Ecoflux 22000 6S 20C,Ecoflux,6,1,22000,20,,2900,206,98,73,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088761,,,,,310000,KRW,,in stock
+Foxtech Diamond 6S 22000,Foxtech,6,1,22000,,66,1963,190,75,65,semisolid,https://store.foxtech.com/diamond-series-semi-solid-state-li-ion-battery,"page prints continuous 5C and max 10C, no amps; similar semi-solid packs allow only 3C constant; size converted from cm; page also lists 2.50 KGS, not tied to a version; page price not tied to this version; 3C is used here",,,,,,,
+Fullymax 22000 6S 18C,Fullymax,6,1,22000,18,,2590,203,98,68,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100094016,,,,,330000,KRW,,sold out or order only
+Polytronics AG 22000 6S 25C,Polytronics,6,1,22000,25,,2780,206,94,70,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093091,,,,,348000,KRW,,in stock
+Polytronics FX 22000 6S 30C,Polytronics,6,1,22000,30,,2772,210,92,70,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100077571,,,,,348000,KRW,,in stock
+Polytronics Montage 22000 6S 30C,Polytronics,6,1,22000,30,,2680,205,91,72,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100051769,,,,,385000,KRW,,sold out or order only
+Polytronics Montage HV 22000 6S 30C,Polytronics,6,1,22000,30,,2640,215,90,69,lihv,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100077573,,,,,298000,KRW,,sold out or order only
+Polytronics semi-solid 22000 6S 10C,Polytronics,6,1,22000,,66,1589,195,80,54,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093096,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,478000,KRW,,in stock
+SuperNova 22000 6S 25C,SuperNova,6,1,22000,25,,2820,204,92,73,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100072036,,,,,330000,KRW,,sold out or order only
+T-Drones semi-solid 22000 6S 10C,T-Drones,6,1,22000,,66,1800,200,75,59,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092394,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,819700,KRW,,sold out or order only
+Tattu 6S 22000 30C,Tattu,6,1,22000,30,,2478.5,206,91,61,lipo,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,two maker pages disagree (2460 g and 2478.5 g): the heavier one is used,,,,469.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-22000mah-22-2v-30c-6s1p-lipo-battery-pack-with-as150-xt150-plug-2218,in stock
+Tattu Plus 22000 6S 25C,Tattu,6,1,22000,25,,2640,214,97,69,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=99989013,,,,,638300,KRW,,sold out or order only
+Tattu Plus 6S 22000 25C,Tattu,6,1,22000,25,,2640,214,96,68,lipo,https://www.grepow.com/uav-battery/tattu-plus-series-drone-battery.html,"smart pack; page prints one C rate, not marked continuous or burst; price is from an Oct 2026 copy of a Foxtech listing",,,,310,USD,https://store.foxtech.com/power-supply/battery,
+Tattu semi-solid 6S 22000,Tattu,6,1,22000,,60,1814,193,76,59,semisolid,https://gensace.de/collections/semi-solid-state/products/tattu-semi-solid-state-300wh-kg-22000mah-10c-22-2v-6s1p-g-tech-lipo-battery-pack-with-xt90s-f,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve,,,,433.16,EUR,,in stock
+MaxAmps 6S 23000,MaxAmps,6,1,23000,,460,2524,196,91.5,66,lipo,https://maxamps.com/products/lipo-23000-6s-22-2v-battery-pack,"about 203 Wh/kg, just over the usual LiPo range (same across this maker's 23000 packs)",,,,1014,USD,,sold out
+Tattu HV 6S 23000,Tattu,6,1,23000,25,,2474,208,91,62,lihv,https://grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html,,,,,479.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-23000mah-22-8v-25c-6s1p-hv-high-voltage-lipo-battery-pack-with-xt150-as150,in stock
+Polytronics Montage 26000 6S 30C,Polytronics,6,1,26000,30,,3092,225,124,58,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093823,,,,,428000,KRW,,in stock
+T-Drones semi-solid 27000 6S 10C,T-Drones,6,1,27000,,81,1930,200,75,65,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092393,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,853200,KRW,,sold out or order only
+Polytronics Montage 30000 6S 25C,Polytronics,6,1,30000,25,,3440,230,123,65,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088110,,,,,498000,KRW,,sold out or order only
+T-Drones semi-solid 30000 6S 10C,T-Drones,6,1,30000,,90,2290,215,88,59,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092395,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,1057300,KRW,,sold out or order only
+Tattu semi-solid 6S 30000,Tattu,6,1,30000,,60,2415,212,92,62,semisolid,https://gensace.de/collections/semi-solid-state/products/tarbg3030k06s10x,the 10C on the label is a burst of a few seconds; the product page gives this continuous limit; modelled with the Li-ion curve; two maker pages disagree (2406 g and 2415 g): the heavier one is used,,,,590.67,EUR,,in stock
+Polytronics semi-solid 36000 6S 10C,Polytronics,6,1,36000,,108,2430,220,93,64,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100093098,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,720000,KRW,,in stock
+T-Drones semi-solid 36000 6S 10C,T-Drones,6,1,36000,,108,2520,215,88,65,semisolid,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100092396,"the shop prints 10C continuous, other makers of semi-solid packs allow 3C all the time: 3C is used here",,,,1177200,KRW,,sold out or order only
+Tattu R-Line V5 8S 1050,Tattu,8,1,1050,150,,240,77,44,39,lipo,https://gensace.de/collections/r-line-v5,,,,,32.99,EUR,https://gensace.de/collections/r-line-v5/products/tattu-r-line-version-v5-1050mah-29-6v-8s1p-150c-lipo-battery-pack-with-xt60-plug,in stock
+GNB HV 1100 8S 120C,GNB,8,1,1100,120,,227,77,50,35,lihv,https://pyrodrone.com/products/gaoneng-gnb-1100mah-30-4v-8s-hv-120c-lipo-battery-xt60,,,,,48.99,USD,,sold out
+GNB HV 1100 8S 160C,GNB,8,1,1100,160,,230,83,40,38,lihv,https://pyrodrone.com/products/gaoneng-gnb-8s-30-4v-1100mah-160c-hv-lipo-battery-xt60,,,,,49.99,USD,,sold out
+GNB HV 1300 8S 120C,GNB,8,1,1300,120,,252,82,46,38,lihv,https://pyrodrone.com/products/gaoneng-gnb-1300mah-30-4v-8s-hv-120c-lipo-battery-xt60,,,,,57.99,USD,,sold out
+GNB 1530 8S 160C,GNB,8,1,1530,160,,330,80,59,38,lipo,https://pyrodrone.com/products/gaoneng-gnb-1530mah-29-6v-8s-160c-lipo-battery-xt60,,,,,53.99,USD,,sold out
+MaxAmps 8S 2250,MaxAmps,8,1,2250,,67.5,415,99,57,38,lipo,https://cdn.shopify.com/s/files/1/0609/0811/0079/files/MaxAmps_2250_8S_LiPo_Data_Sheet.pdf,maker data sheet; cell count from the model number,,,,,,,
+GNB 2600 8S 120C,GNB,8,1,2600,120,,515,113,69,35,lipo,https://pyrodrone.com/products/gaoneng-gnb-2600mah-29-6v-8s-120c-lipo-battery-xt60,,,,,100.99,USD,,sold out
+Ovonic Roam 3500 8S 150C,Ovonic,8,1,3500,150,,688,139,56,43,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-8s-lipo-battery-3500mah-8s1p-150c-29-6v-long-range-lipo-battery-with-xt90-plug-for-8s-cinelifter-multirotor-x-class-airplane,,,,,54.88,USD,,in stock
+MaxAmps 8S 4500,MaxAmps,8,1,4500,,103.5,750,165,48,46,lipo,https://maxamps.com/products/lipo-4500-8s-29-6v-battery-pack,,,,,344,USD,,sold out
+Ovonic Roam 4500 8S 150C,Ovonic,8,1,4500,150,,811,139,67,43,lipo,https://us.ovonicshop.com/products/ovonic-roam-series-8s-lipo-battery-4500mah-8s1p-150c-29-6v-long-range-lipo-battery-with-xt90-s-plug-for-7-8-x8-cinelifter-long-range-drones-multirotor-x-class,,,,,67.37,USD,,in stock
+CNHL G+Plus 5000 8S 70C,CNHL,8,1,5000,70,,976,151,64,50,lipo,https://chinahobbyline.com/products/cnhl-g-plus-5000mah-29-6v-8s-70c-lipo-battery-with-xt90-plug,,,,,95.99,USD,,sold out
+CNHL Racing 5200 8S 90C,CNHL,8,1,5200,90,,1040,162,66,46,lipo,https://chinahobbyline.com/products/cnhl-racing-series-5200mah-29-6v-8s-90c-lipo-battery-with-qs8-plug,,,,,79.99,USD,,sold out
+GNB 5200 8S 110C,GNB,8,1,5200,110,,966,166,60,49,lipo,https://pyrodrone.com/products/gaoneng-gnb-5200mah-29-6v-8s1p-110c-long-range-cinelifter-lipo-battery-xt90,,,,,181.99,USD,,in stock
+MaxAmps 8S 5450,MaxAmps,8,1,5450,,163.5,894,140,72,47,lipo,https://maxamps.com/collections/lipo-5450mah-packs/products/lipo-5450-8s-29-6v-battery-pack,,,,,448,USD,,sold out
+Tattu 8S 5600 95C,Tattu,8,1,5600,95,,1050,153,61,49.5,lipo,https://www.grepow.com/fpv-battery/8s-lipo-battery-for-large-fpv-drone.html,"page prints one discharge rate, not marked continuous or burst; weight +/-20 g",,,,,,,
+iFlight Fullsend X 5600 8S 95C,iFlight,8,1,5600,95,,1125,160,65,50,lipo,https://pyrodrone.com/products/iflight-fullsend-x-8s-5600mah-95c-xt90,,,,,254.99,USD,,sold out
+CNHL G+Plus 6000 8S 70C,CNHL,8,1,6000,70,,1245,169,69,54,lipo,https://chinahobbyline.com/products/cnhl-g-plus-6000mah-29-6v-8s-70c-lipo-battery-with-qs8-plug,,,,,117.99,USD,,sold out
+Tattu Cinelifter 8S 6000,Tattu,8,1,6000,150,,1250,153,71,49,lipo,https://gensace.de/collections/tattu-cinelifter,two maker pages disagree (1142 g and 1250 g): the heavier one is used,,,,247.99,EUR,https://gensace.de/collections/tattu-cinelifter/products/tattu-6000mah-29-6v-8s1p-150c-177-6wh-lipo-battery-with-xt90-s,in stock
+CNHL Racing 6200 8S 90C,CNHL,8,1,6200,90,,1300,162,75,46,lipo,https://chinahobbyline.com/products/cnhl-racing-series-6200mah-29-6v-8s-90c-lipo-battery-with-qs8-plug,,,,,131.99,USD,,in stock
+Tattu 8S 8000 95C,Tattu,8,1,8000,95,,1480,171,65,60,lipo,https://www.grepow.com/fpv-battery/8s-lipo-battery-for-large-fpv-drone.html,"page prints one discharge rate, not marked continuous or burst; weight +/-20 g",,,,,,,
+MaxAmps 8S 11000,MaxAmps,8,1,11000,,165,1670,161,72,60,lipo,https://maxamps.com/products/lipo-11000-8s-29-6v-battery-pack,,,,,760,USD,,sold out
+Tattu 8S 12000 30C,Tattu,8,1,12000,30,,2100,193,72,71,lipo,https://gensace.de/collections/uav-classic,two maker pages disagree (1994 g and 2100 g): the heavier one is used,,,,319.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-12000mah-29-6v-8s1p-30c-355-2wh-lipo-battery-with-xt90-s,in stock
+Tattu 8S 16000 30C,Tattu,8,1,16000,30,,2700,193,86,76,lipo,https://gensace.de/collections/uav-classic,two maker pages disagree (2650 g and 2700 g): the heavier one is used,,,,413.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-16000mah-29-6v-8s1p-30c-473-6wh-lipo-battery-with-xt90-s,sold out
+MaxAmps 8S 17000,MaxAmps,8,1,17000,,476,2518,175,88,75,lipo,https://maxamps.com/products/lipo-17000-8s-29-6v-battery-pack,,,,,1216,USD,,sold out
+Tattu 8S 22000 30C,Tattu,8,1,22000,30,,3300,208,91,81.5,lipo,https://www.grepow.com/fpv-battery/8s-lipo-battery-for-large-fpv-drone.html,"page prints one discharge rate, not marked continuous or burst; weight +/-20 g",,,,,,,
+MaxAmps 8S 23000,MaxAmps,8,1,23000,,460,3350,196,91.5,88,lipo,https://maxamps.com/products/lipo-23000-8s-29-6v-battery-pack,"height printed '3.46"" (888mm)': typo, inch value and picture caption give 88 mm; about 203 Wh/kg, just over the usual LiPo range (same across this maker's 23000 packs)",,,,1352,USD,,sold out
+MaxAmps 10S 4500,MaxAmps,10,1,4500,,103.5,926,165,60,46,lipo,https://maxamps.com/products/lipo-4500-10s-37v-battery-pack,,,,,430,USD,,sold out
+MaxAmps 10S 11000,MaxAmps,10,1,11000,,165,2076,161,90,60,lipo,https://maxamps.com/products/lipo-11000-10s-37v-battery-pack,,,,,950,USD,,sold out
+MaxAmps 10S 23000,MaxAmps,10,1,23000,,345,4176,196,110,91.5,lipo,https://maxamps.com/products/lipo-23000-10s-37v-battery-pack,"345 A printed here, 460 A on the 6S/8S/12S versions; about 203 Wh/kg, just over the usual LiPo range (same across this maker's 23000 packs)",,,,1690,USD,,sold out
+MaxAmps 12S 3250,MaxAmps,12,1,3250,,74.75,840,141,72,47,lipo,https://maxamps.com/products/lipo-3250-12s-44-4v-battery-pack,,,,,444,USD,,sold out
+MaxAmps 12S 4500,MaxAmps,12,1,4500,,103.5,1102,165,72,46,lipo,https://maxamps.com/products/lipo-4500-12s-44-4v-battery-pack,,,,,516,USD,,sold out
+MaxAmps Graphene 12S 5200,MaxAmps,12,1,5200,,234,1462,140,120,47,lipo,https://maxamps.com/products/graphene-lipo-5200-12s-44-4v-battery,,,,,672,USD,,sold out
+Ovonic 5300 12S 100C,Ovonic,12,1,5300,100,,1563.33,319.18,52.32,49.69,lipo,https://us.ovonicshop.com/products/ovonic-12s-5300mah-100c-44-4v-lipo-battery-w-xt90-plug-2,,,,,111.99,USD,,sold out
+Ovonic 5600 12S 100C,Ovonic,12,1,5600,100,,1570.67,320,52.66,48.19,lipo,https://us.ovonicshop.com/products/ovonic-12s-5600mah-100c-44-4v-lipo-battery-w-xt90-plug,,,,,128.99,USD,,sold out
+Tattu 12S 10000 30C,Tattu,12,1,10000,30,,2829.5,182,117,67,lipo,https://gensace.de/collections/uav-classic,,,,,429.99,EUR,https://gensace.de/collections/uav-classic/products/tattu-10000mah-44-4v-30c-12s1p-lipo-battery-pack-with-as150u-plug-2340,sold out
+MaxAmps 12S 11000,MaxAmps,12,1,11000,,165,2482,161,108,60,lipo,https://maxamps.com/products/lipo-11000-12s-44-4v-battery-pack,,,,,1140,USD,,sold out
+Tattu 12S 16000 30C,Tattu,12,1,16000,30,,4000,191,130,78,lipo,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"page prints one discharge rate, not marked continuous or burst; weight +/-100 g, size +/-5 mm",,,,,,,
+MaxAmps Smart 12S 17000,MaxAmps,12,1,17000,,476,3754,174,132,75,lipo,https://cdn.shopify.com/s/files/1/0609/0811/0079/files/MaxAmps_17000_12S_Smart_LiPo_Datasheet.pdf,"maker data sheet; cell count from the model number; 201 Wh/kg, at the top of the usual LiPo range",,,,,,,
+Tattu semi-solid 12S 17000 TARBG30,Tattu,12,1,17000,,51,2655,196.5,101.9,71.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+Polytronics Montage 22000 12S 30C,Polytronics,12,1,22000,30,,5100,220,129,98,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088505,,,,,698000,KRW,,sold out or order only
+Tattu semi-solid 12S 22000 TARBG30,Tattu,12,1,22000,,66,3421,197,118.7,76.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+MaxAmps 12S 23000,MaxAmps,12,1,23000,,460,5002,196,132,91.5,lipo,https://maxamps.com/products/lipo-23000-12s-44-4v-battery-pack,"about 203 Wh/kg, just over the usual LiPo range (same across this maker's 23000 packs)",,,,2028,USD,,sold out
+Tattu semi-solid 12S 25000 TARBG30,Tattu,12,1,25000,,75,3906,212,104.3,91.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+Tattu semi-solid 12S 25000 TARBG33,Tattu,12,1,25000,,75,3574,197,124.7,76.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+Tattu semi-solid 12S 26300 TARBG35,Tattu,12,1,26300,,78.9,3574,197,129.7,76.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+Polytronics Montage 30000 12S 25C,Polytronics,12,1,30000,25,,6700,230,124,124,lipo,https://www.falconshop.co.kr/shop/goods/goods_view.php?goodsno=100088111,,,,,898000,KRW,,sold out or order only
+Tattu semi-solid 12S 30000 TARBG30,Tattu,12,1,30000,,90,4672,212,124.7,91.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+Tattu semi-solid 12S 33000 TARBG33,Tattu,12,1,33000,,99,4672,212,124.7,91.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,
+Tattu semi-solid 12S 33000 TARBG35,Tattu,12,1,33000,,99,4443,212,127.1,89.5,semisolid,https://www.grepow.com/uav-battery/tattu-12s-lipo-drone-battery.html,"limit = printed constant discharge current (3C); the 10C is a peak of up to 15 s; weight +/-200 g, size +/-5 mm",,,,,,,

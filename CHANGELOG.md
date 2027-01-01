@@ -1,3 +1,18 @@
+# opt.py 3.9.1: a much longer battery list (Jan 2027)
+
+- **`data/battery_packs.csv` has 373 real packs from 24 brands instead of 70** (240 of them 6S). Every row has the page it was read from.
+- **19 packs have measured values** (4 before) from the Rotorama Battery Benchmark: resistance, capacity, and the steady current that heats the pack by 35 K
+  over a whole flight (new column `steady_a`). The check against overheating uses that current where it is known.
+- New columns `price`, `currency`, `price_source` and `stock`; the report prints them for the chosen pack. They do not change the choice. 52 packs were
+  in stock at a Korean shop when the list was made.
+- **50 packs are kept out** in `data/battery_packs_to_check.csv`, mostly because their label promises more energy per kg than packs that were really weighed.
+- Semi-solid packs are limited to 3C, also where the shop prints 5C or 10C continuous.
+- Nine old rows carry the heavier of two weights printed by the maker.
+- Choosing takes longer because there is more to try: about 75 seconds instead of 18 for `examples/auto_battery_5inch.yaml` (6S).
+
+With that example the choice before the search is now 2 x Polytronics FX 2800 6S: 7.0 minutes on the best side, 1.39 x the weight at the worst angle. The old list
+gave 1 x CNHL G+Plus 5000: 6.2 minutes, 1.48 x. Scores of a design with a typed battery do not change.
+
 # opt.py 3.9: hover time on the drone's best side (Dec 2026)
 
 A drone that can hover at any angle spends its time on the side that costs least. Up to 3.8 its hover time was the average of six sides.

@@ -1,5 +1,5 @@
 # =============================================================================
-#  drone_config.yaml  -  settings for opt.py (version 3.9)
+#  drone_config.yaml  -  settings for opt.py (version 3.9.1)
 # =============================================================================
 #  Run:   python opt.py                         (uses this file)
 #         python opt.py --config my_drone.yaml  (uses another file)

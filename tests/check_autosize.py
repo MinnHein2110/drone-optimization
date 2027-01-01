@@ -122,12 +122,23 @@ for p in packs:
         bad += not (inside and apart and len(h["packs"]) == n and sorted(np.round(h["pack_size"], 6)) == sorted(np.round(p["size"], 6)))
 check(f"{len(packs)} real packs, 1 to 3 of each: everything inside the walls with its gap, nothing touches", bad == 0, f"{bad} bad")
 h = au.fit_hub((0.076, 0.040, 0.038), 2, 0.224, contents, hub_size=[0.10, 0.06, 0.08])
-check("resistances: measured where a bench has them, race packs near the bench's range, others left to opt.py",
-      all((p["cell_resistance"] is None) == (p["chemistry"] not in ("lipo", "lihv") or (p["c_rating"] or 0) < au.RACE_C) for p in packs)
-      and all(5.0 <= 1000 * p["cell_resistance"] * p["capacity_ah"] / p["parallel"] <= 12.4 for p in packs if p["cell_resistance"]))
+measured = [p for p in packs if p["steady"]]
+check("resistances: race packs near the bench's range, measured values where there are some, others left to opt.py",
+      all(p["cell_resistance"] is not None for p in packs if p["chemistry"] in ("lipo", "lihv") and (p["c_rating"] or 0) >= au.RACE_C)
+      and all(5.0 <= 1000 * p["cell_resistance"] * p["capacity_ah"] / p["parallel"] <= (13.0 if p["chemistry"] != "liion" else 60.0)
+              for p in packs if p["cell_resistance"]))
+check("measured packs: resistance and steady current, never above the label's", len(measured) >= 15
+      and all(p["cell_resistance"] and (not p["c_rating"] or p["steady"] <= p["c_rating"] * p["capacity_ah"]) for p in measured), f"{len(measured)} packs")
 check("a typed hub that is too small is refused", h is None)
 wh = np.array([p["series"] * 3.7 * p["capacity_ah"] / p["mass"] for p in packs])
 rho = np.array([p["mass"] / np.prod(p["size"]) for p in packs])
+names = [p["name"] for p in packs]
+with open(os.path.join(ROOT, "data", "battery_packs_to_check.csv"), encoding="utf-8") as fh:
+    doubtful = list(csv.DictReader(ln for ln in fh if not ln.startswith("#")))
+check("pack list: every pack has its own name and a source page", len(packs) >= 300 and len(set(names)) == len(names)
+      and all(p["source"].startswith("https://") for p in packs), f"{len(packs)} packs")
+check("packs with doubtful numbers stay out of the list, each with the reason", doubtful and all(r["why"] for r in doubtful)
+      and not {r["name"] for r in doubtful} & set(names), f"{len(doubtful)} packs")
 check("pack list: energy per kg and density are physical", wh.min() > 80 and wh.max() < 350 and rho.min() > 1200 and rho.max() < 3500,
       f"{wh.min():.0f} to {wh.max():.0f} Wh/kg, {rho.min():.0f} to {rho.max():.0f} kg/m3")
 
@@ -176,6 +187,13 @@ check("the battery box sits where the choice put it, and the weight is balanced"
       and np.linalg.norm(a["com_vector"]) < 0.003, f"centre of mass {1000 * np.linalg.norm(a['com_vector']):.1f} mm off")
 ideal = 60 * best["energy_wh"] * 0.8 / best["power"]
 check("minutes = usable energy / power, a little less for the sag", 0.85 * ideal < best["minutes"] < ideal, f"{best['minutes']:.2f} of {ideal:.2f}")
+
+one = next(p for p in au.load_packs(DB) if p["name"] == best["name"])
+hot = sizer.evaluate(dict(one, steady=0.5 * best["hover_current"] / best["count"]), best["count"])
+check("a measured steady current decides about overheating, not the label", any("would overheat" in q for q in hot["problems"])
+      and not any("would overheat" in q for q in sizer.evaluate(dict(one, steady=None), best["count"])["problems"]))
+told = au.report({**opt.AUTO, "best": dict(best, price=78000.0, currency="KRW", stock="in stock")})
+check("the report gives the price and the stock", any("78,000 KRW each, in stock" in ln for ln in told))
 
 check("the choice handed to worker processes fits in a Windows environment variable", len(os.environ["DRONE_OPT_AUTO"]) < 32000,
       f"{len(os.environ['DRONE_OPT_AUTO'])} characters")

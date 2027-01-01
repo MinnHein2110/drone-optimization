@@ -93,7 +93,8 @@ def load_packs(path=None):
                  c_rating=num("c_rating"), max_current=num("max_current_a"), mass=num("mass_g", True) / 1000.0,
                  size=tuple(num(k, True) / 1000.0 for k in ("length_mm", "width_mm", "height_mm")), chemistry=chem,
                  source=(r.get("source") or "").strip(), note=(r.get("note") or "").strip(),
-                 cell_resistance=None if num("cell_mohm") is None else num("cell_mohm") / 1000.0)
+                 cell_resistance=None if num("cell_mohm") is None else num("cell_mohm") / 1000.0, steady=num("steady_a"),
+                 price=num("price"), currency=(r.get("currency") or "").strip(), stock=(r.get("stock") or "").strip())
         if p["cell_resistance"] is None and chem in ("lipo", "lihv") and (p["c_rating"] or 0.0) >= RACE_C:
             p["cell_resistance"] = RACE_MOHM_AH / 1000.0 * p["parallel"] / p["capacity_ah"]
         if p["c_rating"] is None and p["max_current"] is None:
@@ -491,7 +492,8 @@ class Sizer:
         """Everything about `count` packs of kind p, with the reasons why it is refused in 'problems'."""
         label = pack_label(p, count)
         row = dict(name=p["name"], label=label, count=count, series=p["series"], battery_mass=count * p["mass"],
-                   pack_size=list(p["size"]), chemistry=p["chemistry"], source=p["source"], cell_resistance=p["cell_resistance"], problems=[], minutes=None, reach=None)
+                   pack_size=list(p["size"]), chemistry=p["chemistry"], source=p["source"], price=p["price"], currency=p["currency"], stock=p["stock"],
+                   cell_resistance=p["cell_resistance"], problems=[], minutes=None, reach=None)
         typed = self.cfg["hub"]
         want = (p["size"], count, p["mass"], self.contents, None if typed["size"] == "auto" else typed["size"],
                 None if typed["mass"] == "auto" else float(typed["mass"]))
@@ -566,7 +568,7 @@ class Sizer:
         if amps > pack.max_current:
             row["problems"].append(f"hover needs {amps:.0f} A at the end of the flight, the pack gives {pack.max_current:.0f} A"
                                    if math.isfinite(amps) else "the pack cannot deliver the hover power")
-        steady = STEADY_C.get(p["chemistry"], math.inf) * p["capacity_ah"] * count
+        steady = (p["steady"] or STEADY_C.get(p["chemistry"], math.inf) * p["capacity_ah"]) * count    # measured, else the usual limit
         if steady < amps < pack.max_current:
             row["problems"].append(f"would overheat: hover needs {amps:.0f} A, such a pack stands about {steady:.0f} A for a whole flight")
         row["_curve"] = dict(p=float(np.mean(rot["p"])), fixed=float(np.sum(rot["c0"])) + float(self.cfg["power"]["avionics_w"]))
@@ -765,6 +767,9 @@ def report(found, top=0):
                f"layout used: {found['layout']}")
     if b["source"]:
         out.append(f"  pack data: {b['source']}")
+    if b.get("price") or b.get("stock"):
+        out.append("  price   " + (f"{b['price']:,.10g} {b['currency']} each" if b.get("price") else "not known")
+                   + (f", {b['stock']}" if b.get("stock") else "") + " when the list was made; check the shop")
     if top:
         out.append("")
         out.append(f"  {'pack':<36s}{'bat g':>7s}{'kg':>7s}{'W':>7s}{'min':>6s}{'x weight':>9s}  hub mm / why not")

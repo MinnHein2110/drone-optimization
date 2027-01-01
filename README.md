@@ -86,11 +86,12 @@ battery:    {pack: auto, auto: {flight_time_min: 10}}
 hub:        {size: auto, mass: auto}
 ```
 
-`autosize.py` works every pack of `data/battery_packs.csv` through (70 real packs with the maker's weight and size, one or
+`autosize.py` works every pack of `data/battery_packs.csv` through (373 real packs with the maker's weight and size, one or
 two side by side): hub box, total mass, max thrust with the pack nearly empty, strength at the worst angle, hover power,
 minutes. The four depend on each other, so they are worked out together. It takes the lightest pack that reaches the wanted
 time. If none does, it says so, takes the pack with the longest flight and names the longest time any amount of battery could give.
-opt.py does this once when it loads the config (10 to 20 seconds), then searches as before.
+opt.py does this once when it loads the config (20 seconds to 1.5 minutes, depending on how many packs have
+the right cell count), then searches as before.
 
 Before the search the layout is not known, so a typical one stands in. After the run the choice is repeated with the layout
 that was found, and the report says when another pack is now better: set `battery.auto.layout_from` to the results file.
@@ -105,12 +106,18 @@ What the numbers are worth:
 - **3D (symmetric) propellers** need roughly 40% more power than normal ones for the same thrust. The table of a normal
   propeller does not know that: on the best side 7.7 minutes becomes about 5.6.
 - **A flight-time job up to a tilt limit below 90 degrees** counts the power while standing upright. Holding the tilt costs more.
-- **Pack resistance** decides how strong small packs are. Four packs have values from an independent bench
+- **Pack resistance** decides how strong small packs are. 19 packs have values from an independent bench
   (https://batt.rotorama.cz/en). Other LiPo packs labelled 100C or more get 8 mOhm Ah / capacity, typical of the 16 race packs
   measured there; the rest get opt.py's general estimate. Put your own measurement in `cell_mohm`.
 - **C ratings** on labels are far too high for a whole flight. That bench found about 35C for race packs labelled 150C and 4C for
-  Li-ion, so hover may not draw more than that. Semi-solid packs are limited to the maker's 3C.
-- **Real packs** differ by a few percent from their data sheet. Weigh and measure yours, and leave room for plugs.
+  Li-ion, so hover may not draw more than that. Where the bench measured the pack itself (`steady_a`), that value is used. Semi-solid packs are limited to the maker's 3C.
+- **Real packs** differ by a few percent from their data sheet. Weigh and measure yours, and leave room for plugs. The bench found
+  about 5% less capacity than the label on average (up to 12%); the minutes here use the label.
+- **Too good to be true:** a long list makes it likely that the pack with the most optimistic label wins. 50 packs whose printed
+  numbers promise more energy per kg than packs that were really weighed are therefore kept in `data/battery_packs_to_check.csv`, which
+  is not read. Weigh one, and move its row to the main list if the numbers hold.
+- **Price and stock** (columns `price`, `currency`, `stock`) were read on 29 Dec 2026 and 1 Jan 2027 and only help you to find the pack. They do not
+  change the choice.
 - Reverse thrust and its power stay estimates (`propulsion.reverse_thrust_ratio`, `power.reverse_power_factor`).
 
 `parts.py` does the same for several motors and propellers: write `batteries: auto` in the catalog.
@@ -192,8 +199,9 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.9).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.9.1).
 - `autosize.py`, `data/battery_packs.csv`: the automatic battery and hub, and the list of real packs (add your own rows).
+  `data/battery_packs_to_check.csv`: packs left out because their printed numbers look too good.
 - `wash.py`: thrust lost in another rotor's air stream (the model, its sources and its limits are at the top of the file).
 - `propulsion.py`: the link to PyThrust (max thrust, drag torque, power curve, response time, flight-time table).
 - `lookup.py`: propeller names (APC, UIUC and your own data, compared), battery labels, motor estimates.

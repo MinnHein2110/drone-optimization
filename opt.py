@@ -95,8 +95,9 @@ from attitude import best_attitude
 #
 # Version 3.9 (Dec 2026): a drone that can hover at any angle is timed on its cheapest side (attitude.py searches every direction),
 # not on the average of six.  Holding every angle stays a must-have.  power.hover_attitude: average gives the old numbers.
+# 3.9.1 (Jan 2027): a longer list of real packs (data/battery_packs.csv), some with a measured steady current, with price and stock.
 
-VERSION = "3.9"
+VERSION = "3.9.1"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
