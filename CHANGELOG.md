@@ -1,3 +1,31 @@
+# opt.py 3.10: the thrust table and the ESC size from the names of the parts (Jan 2027)
+
+Until now somebody had to make the thrust table by hand. Now you type the names printed on the motor and the propeller:
+
+```yaml
+propulsion:
+  thrust_table: auto
+  motor: "BrotherHobby LPD 2306.5 2000KV"
+  prop: "Gemfan 513D 5.1x3.5x3 3D"
+  esc_max_current: auto
+```
+
+- **585 real motor + propeller tests** with a link per row (`data/motor_tests.csv`: 3 to 30 inch, 205 motor + KV pairs) and the printed data of 241 motors
+  (`data/motor_specs.csv`). When the pair you typed was tested, that test is used. 9 tests that contradict themselves are kept out (`data/motor_tests_to_check.csv`).
+- **Otherwise `thrust.py` estimates the table** from those tests and says ESTIMATE in every report. Each real test was estimated without itself to see how far
+  off this is: with other tests of the same motor, half are within 5% in thrust and power and nine of ten within 16%; for a motor that was never
+  tested 8% and 6%, nine of ten within 22%.
+- **3D propellers**: no thrust test of one was found anywhere. PyThrust calculates how a symmetric blade differs from a normal one (0.71 x the thrust, 0.74 x the
+  torque for the 513D). The only published numbers fit: 12.6 N maximum with this motor (estimate 12.5 N). A quadcopter with these propellers used 13 to 21% more
+  power in hover than estimated, electronics included, so expect somewhat shorter flights.
+- **ESC size**: full-throttle amps on a full battery, 20% to spare, rounded up to a size that is sold. A typed ESC still limits the thrust, and the report warns
+  when it is too small.
+- The table that was used is saved as `<prefix>_thrust_table.csv`, and inside `<prefix>_config_used.yaml`.
+- `examples/my_drone.yaml`: 8 x LPD 2306.5 2000KV + Gemfan 513D. The automatic battery stays the Tattu 6S 7000 25C; the time before a search is 7.8 minutes
+  (6.1 with the older hand-made table, which needed more power at high thrust).
+
+Without `thrust_table: auto` every number is as in 3.9.1.
+
 # opt.py 3.9.1: a much longer battery list (Jan 2027)
 
 - **`data/battery_packs.csv` has 373 real packs from 24 brands instead of 70** (240 of them 6S). Every row has the page it was read from.

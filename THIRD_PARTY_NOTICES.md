@@ -35,6 +35,17 @@ This repository ships no propeller data. `lookup.py` downloads it, on first use,
 Earlier versions (3.4) included one APC file (`PER3_13x65E.dat`) and one UIUC file in `examples/data/`; they were
 removed in 3.5 and remain only in the git history.
 
+## Motor tests (`data/motor_tests.csv`, `data/motor_specs.csv`, `data/motor_tests_to_check.csv`, `data/reverse_tests.csv`)
+
+Measured numbers typed over from public pages on 1 Jan 2027, with the page in the `source` column of every row. No pictures, texts or files were
+copied. The measurements belong to those who made them; credit them if you publish results that use them:
+
+- Mini Quad Test Bench, Ryan Harrell, https://www.miniquadtestbench.com (222 tests, a part of that site; Copyright 2015 Ryan Harrell, no reuse
+  licence is stated there). The only independent bench in the file.
+- The makers' own tables: T-Motor / T-Hobby (ligpower.com), SunnySky, KDE Direct, Hobbywing; and BrotherHobby, EMAX, iFlight, RCINPower,
+  Axisflying and GEPRC from manuals and listings at rotorama.com, thingbits.in and rcdrone.top.
+- Reverse thrust: figures in arXiv 2605.24301 and arXiv 2103.16632.
+
 ## Published measurements behind `wash.py` (numbers only, no data files or code copied)
 
 - Shape of the thrust loss in moving air: fitted to 1140 runs with airspeed from the UIUC Propeller Data Site (above).

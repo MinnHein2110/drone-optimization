@@ -1,4 +1,4 @@
-# opt.py version 3.9: any fully actuated multirotor, with real motor, propeller and battery data
+# opt.py version 3.10: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
@@ -14,6 +14,7 @@ job now keeps 30% spare thrust, max thrust respects the battery's cutoff voltage
 better. Version 3.7 counts the thrust a rotor loses when it sits in another rotor's air stream (`wake.thrust_loss`).
 Version 3.8 picks the battery from the motor data and sizes the centre hub around it (`battery.pack: auto`, see below).
 Version 3.9 times a drone for every angle on its cheapest hover side, not on the average of six (`power.hover_attitude`).
+Version 3.10 makes the thrust table and the ESC size from the names of the motor and the propeller (`thrust_table: auto`, see below).
 Some older designs are no longer valid: re-score them with `--evaluate` (top of `CHANGELOG.md`).
 To score designs with the settings of an earlier version, add `tests/legacy_v38.yaml`, `legacy_v36.yaml`, `legacy_v35.yaml` or `legacy_v30.yaml`.
 
@@ -26,6 +27,8 @@ python opt.py --config examples/pythrust_hex13.yaml  # real parts: APC 13x6.5E p
 python parts.py --config examples/pythrust_hex13.yaml --catalog examples/parts_catalog_example.yaml
                                                      # which motor / prop / battery suits that layout
 python autosize.py --config examples/auto_battery_5inch.yaml   # battery and hub from the motor data, no search
+python thrust.py --motor "BrotherHobby LPD 2306.5 2000KV" --prop "Gemfan 513D 5.1x3.5x3 3D"   # thrust table from the names
+python thrust.py --list "V2306"                      # the real tests in the data file
 python lookup.py "APC 13x6.5E"                       # which data a propeller name finds, and how the sources compare
 python tests/run_checks.py                           # all checks (about 5 minutes on 4 cores)
 python tests/run_checks.py --same v3_7/opt.py        # also compare with an earlier version (3.3 to 3.7)
@@ -60,6 +63,8 @@ After that it works offline.
 | The battery chosen for you, for a wanted flight time | `battery.pack: auto`, `battery.auto.flight_time_min` |
 | A hub just big enough for the battery and electronics | `hub.size: auto`, `hub.mass: auto`, `hub.contents` |
 | Power and thrust from the motor maker's test table | `propulsion.thrust_table` (CSV) |
+| The thrust table made for you from the names of the motor and the propeller, 3D propellers too | `propulsion.thrust_table: auto`, `motor`, `prop` |
+| The ESC size worked out for you | `propulsion.esc_max_current: auto` (see the ESC line of the report) |
 | A battery with voltage sag, a cutoff voltage and a current limit | `battery.pack`, or `battery.cell_file`, `series`, `parallel` (its mass goes into the hub) |
 | The longest hover on the battery | `goal.objective: flight_time` |
 | Hover time as an average over the sides instead of on the best side | `power.hover_attitude: average` |
@@ -77,6 +82,38 @@ After that it works offline.
 
 Every setting is explained in `drone_config.yaml`. A rotor type lists only what differs from the
 top-level `propeller`, `motor`, `arm`, `wake` and `geometry` sections.
+
+## The thrust table and the ESC, from the names of the parts
+
+```yaml
+propulsion:
+  thrust_table: auto
+  motor: "BrotherHobby LPD 2306.5 2000KV"        # maker, model, KV
+  prop: "Gemfan 513D 5.1x3.5x3 3D"               # diameter x pitch x blades in inches; 3D = pushes both ways
+  motor_rated_voltage: 22.2                      # 6S
+  esc_max_current: auto
+```
+
+`thrust.py` looks in `data/motor_tests.csv` (585 real tests, each with its link). If this motor was tested with this propeller, that test is used. If not, it
+makes an **estimate** and says so:
+
+1. Motor: resistance and no-load current as printed, or from the trend of the printed values; the speed under load from this motor's own tests with
+   other propellers, or from similar motors.
+2. Propeller: thrust and torque from its tests on other motors, or from the trend of 143 tested propellers.
+3. 3D propeller: PyThrust calculates a normal and a symmetric blade of this size; the ratio is applied to step 2. The blade shape is assumed.
+4. ESC: amps at full throttle on a full battery + 20%, rounded up to a size that is sold. Compare it with the *continuous* rating, not the burst one.
+
+How far off it is, measured by hiding each real test and estimating it (`python thrust.py --check`):
+
+| | Full-throttle thrust | Power at the same thrust |
+|---|---|---|
+| This motor was tested with another propeller | half within 5%, nine of ten within 16% | 5%, 15% |
+| This motor was never tested | 8%, 22% | 6%, 18% |
+| 3D propeller | one published value: 12.6 N, estimate 12.5 N | a quadcopter used 13 to 21% more in hover, electronics included |
+
+Your own thrust-stand numbers are better than any of this: put them in a CSV and give its name as `thrust_table`, or add rows to `data/motor_tests.csv`.
+A normal propeller spun backwards is a different matter: two measured ones (`data/reverse_tests.csv`) gave 0.4 and 0.6 x their forward thrust for the same
+torque, less than the default `reverse_thrust_ratio` of 0.73.
 
 ## The battery and the hub, from the motor data
 
@@ -199,7 +236,8 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.9.1).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.10).
+- `thrust.py`, `data/motor_tests.csv`, `data/motor_specs.csv`: the thrust table from part names, and the real tests behind it (add your own rows).
 - `autosize.py`, `data/battery_packs.csv`: the automatic battery and hub, and the list of real packs (add your own rows).
   `data/battery_packs_to_check.csv`: packs left out because their printed numbers look too good.
 - `wash.py`: thrust lost in another rotor's air stream (the model, its sources and its limits are at the top of the file).

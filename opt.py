@@ -97,7 +97,12 @@ from attitude import best_attitude
 # not on the average of six.  Holding every angle stays a must-have.  power.hover_attitude: average gives the old numbers.
 # 3.9.1 (Jan 2027): a longer list of real packs (data/battery_packs.csv), some with a measured steady current, with price and stock.
 
-VERSION = "3.9.1"
+#
+# Version 3.10 (Jan 2027): propulsion.thrust_table: auto makes the thrust table from the names of the motor and the propeller (thrust.py):
+# a real test from data/motor_tests.csv when there is one, otherwise an estimate from those tests, also for 3D propellers.  The ESC size is
+# worked out from the amps at full throttle (propulsion.esc_max_current: auto).  Without thrust_table: auto every number is as in 3.9.1.
+
+VERSION = "3.10"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -212,14 +217,16 @@ DEFAULT_CONFIG = {
         "prop_strict": False,             # true = exact maker, size and type only (no nearest-size fallback)
         "prop_data_dir": None,            # folder with your own test tables (None = ./prop_data next to the config, if any)
         "prop_file": None,                # or a data file: APC PER3_*.dat or UIUC *_static_*.txt; None = off
-        "thrust_table": None,             # v3.8: or the motor maker's test table (CSV: voltage, current, rpm, thrust)
+        "thrust_table": None,             # v3.8: or the motor maker's test table (CSV: voltage, current, rpm, thrust);
+                                          # v3.10: "auto" = made from `motor` and `prop` (thrust.py)
+        "motor": None,                    # v3.10: the motor's name and KV for thrust_table "auto", e.g. "T-Motor V2306 V3 1950KV"
         "motor_file": None,               # QPROP motor file, or the four numbers below
         "motor_kv": None,                 # rpm/V
         "motor_resistance": None,         # ohm, winding resistance (None = estimated from motor_max_current, v3.5)
         "motor_no_load_current": None,    # A (None = estimated from motor_max_current, v3.5)
         "motor_max_current": None,        # A, continuous limit of the motor (None = no limit)
         "esc_resistance": 0.0,            # ohm, ESC + wiring in series with the motor
-        "esc_max_current": None,          # A, continuous ESC limit (None = no limit)
+        "esc_max_current": None,          # A, continuous ESC limit (None or "auto" = big enough; the report says which size, v3.10)
         "rotor_inertia": None,            # kg m^2 of propeller + motor rotor (None = estimated from the masses)
         "motor_rated_voltage": None,      # V, for the resistance estimate (None = the pack's voltage)
         "reverse_thrust_ratio": 0.73,     # reversible rotors: max reverse thrust = this x the computed forward thrust
@@ -683,6 +690,8 @@ def _check_config(cfg, user=None):
     for nm in [BASE_TYPE] + list(cfg["rotor_types"]):
         tp = _type_propulsion(cfg, nm)
         where = "propulsion" if nm == BASE_TYPE else f"rotor_types.{nm}.propulsion"
+        need(tp["esc_max_current"] in (None, "auto") or (isinstance(tp["esc_max_current"], (int, float)) and float(tp["esc_max_current"]) > 0),
+             f"{where}.esc_max_current must be amps or auto")
         need(sum(bool(tp[k]) for k in ("prop", "prop_file", "thrust_table")) <= 1,
              f"{where}: give one of prop (the name), prop_file or thrust_table, not several")
         if tp["prop"]:
@@ -917,7 +926,7 @@ def _apply_propulsion(cfg, types, base_dir=None):
     files.append(cfg["battery"]["cell_file"])
     stamp = []
     for f in files:
-        if f and f != "example":
+        if f and f != "example" and not isinstance(f, dict):
             pth = f if os.path.isabs(str(f)) else os.path.join(base_dir, str(f))
             stamp.append([str(f), os.path.getsize(pth) if os.path.isfile(pth) else -1,
                           os.path.getmtime(pth) if os.path.isfile(pth) else -1])
@@ -1006,11 +1015,56 @@ def load_config(path=None):
                                       "(or write the config as .json)") from e
                 user = yaml.safe_load(fh) or {}
     cfg = _deep_merge(DEFAULT_CONFIG, user)
+    _resolve_thrust(cfg, user)
     import autosize
     if autosize.wanted(cfg):
         cfg = _resolve_auto(cfg, user, os.path.dirname(os.path.abspath(path)) if path else os.getcwd())
     _check_config(cfg, user)
     return cfg
+
+
+def _resolve_thrust(cfg, user):
+    """
+    Version 3.10: every thrust_table 'auto' becomes a table (thrust.py), before anything else reads the config.  The propeller's
+    diameter and pitch and, where the data file has them, the motor's weight and size are filled in unless they were typed.
+    """
+    names = [nm for nm in [*cfg["rotor_types"], BASE_TYPE]                       # the types first: they inherit from the top level
+             if (nm == BASE_TYPE or (cfg["rotor_types"][nm] or {}).get("propulsion")) and _type_propulsion(cfg, nm)["thrust_table"] == "auto"]
+    if not names:
+        return
+    import thrust
+    for nm in names:
+        base = nm == BASE_TYPE
+        where = "propulsion" if base else f"rotor_types.{nm}.propulsion"
+        typed = user if base else cfg["rotor_types"][nm]
+        pu, prop_typed, motor_typed = _type_propulsion(cfg, nm), typed.get("propeller") or {}, typed.get("motor") or {}
+        if pu["motor_rated_voltage"] is None:
+            bat = cfg["battery"]
+            if bat["pack"] and bat["pack"] != "auto":
+                pu["motor_rated_voltage"] = 3.7 * _lookup().parse_pack(bat["pack"])["series"]
+            elif bat["voltage"] is not None:
+                pu["motor_rated_voltage"] = float(bat["voltage"])
+        mass = motor_typed.get("mass", None if base else (user.get("motor") or {}).get("mass"))
+        try:
+            new, prop, made = thrust.resolve(pu, mass, "reverse_thrust_ratio" not in {**(user.get("propulsion") or {}), **(typed.get("propulsion") or {})})
+        except ValueError as e:
+            raise ValueError(f"Config problem: {where}: {e}") from None
+        sec = cfg if base else cfg["rotor_types"][nm]
+        for k in ("propeller", "motor"):
+            sec[k] = dict(sec.get(k) or {})
+        sec["propulsion"] = new if base else {**(sec["propulsion"] or {}), **{k: v for k, v in new.items() if v != cfg["propulsion"].get(k)}}
+        if "diameter" in prop_typed:
+            _need(abs(float(prop_typed["diameter"]) / prop.diameter_m - 1.0) <= 0.03,
+                  f"{where}.prop '{prop.text}' is a {prop.diameter_m:.4f} m propeller, but propeller.diameter says {prop_typed['diameter']} m")
+        else:
+            sec["propeller"]["diameter"] = float(prop.diameter_m)
+        if prop_typed.get("pitch") is None:
+            sec["propeller"]["pitch"] = float(prop.p * 0.0254)
+        for k, key, scale in (("mass", "mass_g", 1e-3), ("diameter", "diameter_mm", 1e-3), ("height", "height_mm", 1e-3)):
+            if k not in motor_typed and made["spec"].get(key):
+                sec["motor"][k] = made["spec"][key] * scale
+        if base and prop.three_d and not cfg["rotor_types"] and "reverse_power_factor" not in (user.get("power") or {}):
+            cfg["power"]["reverse_power_factor"] = 1.0        # a 3D propeller works the same both ways
 
 
 AUTO = None         # what autosize.py chose (version 3.8); None when the battery is typed
@@ -1040,7 +1094,8 @@ def _resolve_auto(cfg, user, base_dir):
     ready = copy.deepcopy(trial)
     ready["battery"], ready["hub"] = copy.deepcopy(cfg["battery"]), {**copy.deepcopy(cfg["hub"]), "position": trial["hub"]["position"]}
     files = [autosize.DATABASE, cfg["battery"]["auto"]["database"], cfg["battery"]["auto"]["layout_from"]]
-    files += [t["propulsion"].get(k) for t in types.values() for k in ("thrust_table", "prop_file", "motor_file")]
+    files += [t["propulsion"].get(k) for t in types.values() for k in ("thrust_table", "prop_file", "motor_file")
+              if not isinstance(t["propulsion"].get(k), dict)]
     stamp = [os.path.getmtime(p) for p in (os.path.join(base_dir, str(f)) for f in files if f) if os.path.isfile(p)]
     key = hashlib.sha1(json.dumps([VERSION, ready, stamp, base_dir], sort_keys=True, default=str).encode()).hexdigest()
     blob = {}
@@ -4022,7 +4077,11 @@ def counting_checks(n):
                                 "is likely about a third shorter. Use propulsion.thrust_table, or type lower values.")
     if PROPULSION is not None:
         for nm, d in PROPULSION["types"].items():
-            if not str(((d.get("prop_data") or {}).get("chosen") or {}).get("id", "")).startswith("table:"):
+            source = str(((d.get("prop_data") or {}).get("chosen") or {}).get("id", ""))
+            if source.startswith("estimate:"):
+                warnings.append(f"rotor type '{nm}': the thrust table is an ESTIMATE (no test of this motor with this propeller is in the data). "
+                                "Put your own thrust-stand numbers into propulsion.thrust_table when you have them.")
+            elif not source.startswith("table:"):
                 warnings.append(f"rotor type '{nm}': worked out from the printed motor constants, not from a thrust test. Against makers' "
                                 "tests this gave about 20% too little power and up to 1.5 x too much full-throttle thrust. "
                                 "Use propulsion.thrust_table if you can get one.")
@@ -4072,6 +4131,13 @@ def print_rotor_table(n, out=print):
                     out(f"             note: {w}")
             for w in d.get("motor_notes") or []:
                 out(f"             note: {w}")
+            esc = d.get("esc")
+            if esc:                            # version 3.10
+                need_a = f"{esc['amps']:.0f} A at full throttle on a full battery ({esc['volts']:.1f} V), {100 * (esc['margin'] - 1):.0f}% to spare"
+                out(f"             ESC: " + (f"{esc['size']} A continuous per motor or more ({need_a})" if esc["size"] else need_a)
+                    + ("" if esc["typed"] is None else f"; yours: {esc['typed']:g} A"))
+                for w in esc["warnings"]:
+                    out(f"             warning: {w}")
     if PROPULSION is not None:
         pk = PROPULSION["pack"]
         line = f"Battery: {pk['name']}, {pk['energy_wh']:.0f} Wh, {pk['nominal_voltage']:.1f} V at half charge"
@@ -5389,6 +5455,11 @@ if __name__ == "__main__":
     used["search"].update(maxiter=int(maxiter), popsize=int(popsize), runs=int(num_runs), workers=int(workers),
                           seed=int(base_seed), polish=polish_mode or False, **polish_settings)
     used["output"]["plot"] = do_plot
+    for nm, t in ROTOR_TYPES.items():          # version 3.10: the thrust table that thrust.py made, as a file
+        table = (t.get("propulsion") or {}).get("thrust_table")
+        if isinstance(table, dict) and t["derived"] is not None:
+            with open(f"{prefix}_thrust_table{'' if nm == BASE_TYPE else '_' + nm}.csv", "w", encoding="utf-8") as tf:
+                tf.write(table["text"])
     try:
         import yaml
         with open(f'{prefix}_config_used.yaml', 'w') as cf:

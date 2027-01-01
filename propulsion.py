@@ -28,7 +28,11 @@ finds and compares APC, UIUC and your own data), the battery can be given by its
 
 Version 3.8: propulsion.thrust_table, the motor maker's own test table (volts, amps, thrust, rpm at some throttles with one
 propeller).  It replaces the propeller data and the motor's Kv under load: see read_thrust_table.
+
+Version 3.10: thrust_table: auto makes that table from the names of the parts (thrust.py: a real test, or an estimate from real tests), and
+the ESC size is worked out from the amps at full throttle on a full battery (esc_size).
 """
+import copy
 import csv
 import math
 import os
@@ -54,6 +58,9 @@ import lookup                                                        # noqa: E40
 CURVE_POINTS = 14          # thrust levels sampled for c_tau and the power curve
 CURVE_LOW = 0.08           # lowest sampled thrust, as a share of the max thrust
 FLIGHT_TABLE_POINTS = 48   # powers at which the battery is discharged for the flight-time table
+
+ESC_MARGIN = 1.2           # the ESC's continuous rating must be at least this x the motor's full-throttle amps
+ESC_SIZES = (5, 6, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 100, 120, 150, 180, 200, 250, 300)   # A, as sold
 
 _SOLVER = PropulsionSolver()
 
@@ -106,9 +113,13 @@ def read_thrust_table(path, motor, r_total, rho, diameter):
     the solver gives the measured power at the measured thrust, and carries it over to another battery voltage.  Losses that
     the DC-motor model does not know (iron, ESC switching) end up in the torque, so c_tau is a few percent too high.
     """
-    name = os.path.basename(str(path))
-    with open(path, encoding="utf-8-sig") as fh:
-        lines = [ln for ln in fh if ln.strip()]
+    made = path if isinstance(path, dict) else None              # version 3.10: dict(name, kind, text, warnings) from thrust.py
+    name = made["name"] if made else os.path.basename(str(path))
+    if made:
+        lines = [ln for ln in made["text"].splitlines() if ln.strip()]
+    else:
+        with open(path, encoding="utf-8-sig") as fh:
+            lines = [ln for ln in fh if ln.strip()]
     notes = [ln.lstrip("# ").strip() for ln in lines if ln.startswith("#")]
     rows = list(csv.reader(ln for ln in lines if not ln.startswith("#")))
     if len(rows) < 4:
@@ -168,11 +179,15 @@ def read_thrust_table(path, motor, r_total, rho, diameter):
                                               cp=2.0 * math.pi * torque / (rho * n ** 2 * diameter ** 5))]
     spec = MotorSpec(kv_rpm_per_v=kv, resistance_ohm=motor.resistance_ohm, no_load_current_a=motor.no_load_current_a,
                      current_max_a=motor.current_max_a)
-    text = (f"maker's test table {name}: {len(data)} rows, {data[0]['thrust']:.1f} to {top['thrust']:.1f} N at about "
+    estimated = bool(made and made["kind"] == "estimate")
+    kind_text = "ESTIMATED table" if estimated else "real test" if made else "maker's test table"
+    text = (f"{kind_text} {name}: {len(data)} rows, {data[0]['thrust']:.1f} to {top['thrust']:.1f} N at about "
             f"{top['voltage']:.1f} V" + (f"; Kv under load {kv:.0f} (printed {motor.kv_rpm_per_v:.0f})" if "rpm" in col else
                                          "; no rpm column: rpm estimated from the printed Kv"))
-    info = dict(summary=text, warnings=[], notes=notes[:4], thrust_range=[data[0]["thrust"], top["thrust"]],
-                chosen=dict(id="table:" + name, label=name, kind="measured", source="user"))
+    info = dict(summary=text, warnings=list(made["warnings"]) if made else [], notes=notes if made else notes[:4],
+                thrust_range=[data[0]["thrust"], top["thrust"]],
+                chosen=dict(id=("estimate:" if estimated else "table:") + name, label=name,
+                            kind="estimated" if estimated else "measured", source="thrust.py" if made else "user"))
     return TablePropeller(diameter, table), spec, info
 
 
@@ -306,8 +321,9 @@ class Unit:
 
     def __init__(self, name, count, prop, motor, p, mass_prop, mass_motor, d_motor, d_prop):
         self.name, self.count, self.prop, self.motor = name, int(count), prop, motor
+        typed = p.get("esc_max_current") not in (None, "auto")
         self.system = SystemSpec(resistance_ohm=float(p.get("esc_resistance") or 0.0),
-                                 max_current_a=None if p.get("esc_max_current") is None else float(p["esc_max_current"]))
+                                 max_current_a=float(p["esc_max_current"]) if typed else None)
         self.i_limit = min(motor.current_max_a, self.system.max_current_a or math.inf)
         if p.get("rotor_inertia") is not None:
             self.inertia = float(p["rotor_inertia"])
@@ -457,22 +473,46 @@ def fit_power_curve(T, P):
 # -----------------------------------------------------------------------------
 # What opt.py needs
 # -----------------------------------------------------------------------------
+def esc_size(unit, full_volts, rho, typed=None):
+    """
+    Version 3.10: the ESC of one motor.  The most amps are drawn at full throttle on a full battery, before it sags; the ESC's
+    CONTINUOUS rating should be ESC_MARGIN above that, rounded up to a size that is sold.  A typed ESC is kept and only compared.
+    """
+    free = copy.copy(unit)
+    free.system = SystemSpec(resistance_ohm=unit.system.resistance_ohm, max_current_a=None)
+    amps = float(free.at(1.0, full_volts, rho).motor_current_a)
+    if not math.isfinite(amps) or amps <= 0.0:
+        return None
+    size = next((s for s in ESC_SIZES if s >= ESC_MARGIN * amps - 1e-9), None)
+    i_max = unit.motor.current_max_a
+    warnings = []
+    if size is None:
+        warnings.append(f"no common ESC is big enough for {amps:.0f} A with {100 * (ESC_MARGIN - 1):.0f}% to spare")
+    if typed is not None and float(typed) < amps:
+        warnings.append(f"your {float(typed):g} A ESC is too small: full throttle on a full battery draws {amps:.0f} A" + (f", take {size} A or more" if size else ""))
+    if math.isfinite(i_max) and amps > i_max:
+        warnings.append(f"full throttle on a full battery draws {amps:.0f} A, more than the motor's {i_max:g} A limit: limit the throttle in the "
+                        "flight controller or take a smaller propeller")
+    return dict(size=size, amps=amps, volts=float(full_volts), margin=ESC_MARGIN, typed=None if typed is None else float(typed), warnings=warnings)
+
+
 def build_units(types, counts, pack, base_dir=".", rho=1.225):
     """One Unit per rotor type with propulsion data, and what the report says about its parts."""
     units = []
     extras = {}
     for name, t in types.items():
         p = t["propulsion"]
-        what = p.get("prop") or os.path.basename(str(p.get("thrust_table") or p.get("prop_file")))
-        prop, info = (None, None) if p.get("thrust_table") else find_propeller(p, t["D_prop"], base_dir)
+        table = p.get("thrust_table")
+        what = p.get("prop") or (table["name"] if isinstance(table, dict) else os.path.basename(str(table or p.get("prop_file"))))
+        prop, info = (None, None) if table else find_propeller(p, t["D_prop"], base_dir)
         if prop is not None and abs(prop.diameter_m - t["D_prop"]) > 0.03 * t["D_prop"]:
             raise ValueError(f"rotor type '{name}': propeller.diameter is {t['D_prop']:.4f} m but "
                              f"{what} is a {prop.diameter_m:.4f} m propeller")
         p, motor_notes = lookup.estimate_motor(p, pack.nominal_voltage)
         motor = load_motor(p, base_dir)
         if prop is None:                      # version 3.8: the motor maker's test table
-            path = _path(p["thrust_table"], base_dir)
-            if not os.path.isfile(path):
+            path = table if isinstance(table, dict) else _path(table, base_dir)
+            if path is not table and not os.path.isfile(path):
                 raise FileNotFoundError(f"propulsion.thrust_table not found: {path}")
             prop, motor, info = read_thrust_table(path, motor, motor.resistance_ohm + float(p.get("esc_resistance") or 0.0),
                                                   rho, t["D_prop"])
@@ -481,6 +521,8 @@ def build_units(types, counts, pack, base_dir=".", rho=1.225):
                                        no_load_current=p.get("motor_no_load_current")))
         units.append(Unit(name, counts[name], prop, motor, p,
                           t["m_prop"], t["m_motor"], t["D_motor"], t["D_prop"]))
+        typed = p.get("esc_max_current")
+        extras[name]["esc"] = esc_size(units[-1], pack.ocv(1.0), rho, None if typed == "auto" else typed)
     return units, extras
 
 

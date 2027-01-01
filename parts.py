@@ -91,7 +91,7 @@ def save_config(cfg, path):
 
 
 def absolute(p, base):
-    if p is None or p == "example":
+    if p is None or p in ("example", "auto") or isinstance(p, dict):
         return p
     p = os.path.expanduser(str(p))
     return p if os.path.isabs(p) else os.path.normpath(os.path.join(base, p))

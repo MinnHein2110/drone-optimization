@@ -11,7 +11,8 @@ All checks of opt.py in one command.
    Propulsion checks (check_propulsion.py: PyThrust numbers against independent computations), lookup checks
    (check_lookup.py: propeller names, data sources, battery labels, motor estimates), checks of the thrust lost in other
    rotors' streams (check_wash.py: against wind-tunnel numbers, symmetry, smoothness, the off switch), checks of the automatic battery and hub
-   (check_autosize.py: against hand calculations, the maker's table and opt.py's own numbers) and search checks (check_search.py:
+   (check_autosize.py: against hand calculations, the maker's table and opt.py's own numbers), of the thrust table from part names
+   (check_thrust.py: the estimate against every real test it did not see, and the ESC size) and search checks (check_search.py:
    a short search, the final refinement, --evaluate, saved settings, refused settings, spin directions) and selection checks
    (check_selection.py: an exact starting layout can win, ties, designs outside the bounds).
 2. Report consistency (check_reports.py, on tests/cases/ and tests/cases_reports/): a design that fails its job is
@@ -135,7 +136,7 @@ def engine_checks():
     cases = sorted(glob.glob(os.path.join(HERE, "cases", "*.json")), key=lambda c: "10rotors" not in c)   # longest first
     jobs = [("check_search.py", None), ("check_selection.py", None)] + [("check_engine.py", c) for c in cases]
     return warm.returncode == 0 and in_parallel(run, jobs + [("check_propulsion.py", None), ("check_lookup.py", None), ("check_wash.py", None),
-                                          ("check_autosize.py", None)])
+                                          ("check_autosize.py", None), ("check_thrust.py", None)])
 
 
 def report_checks():

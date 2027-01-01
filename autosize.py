@@ -388,7 +388,7 @@ class Sizer:
             raise ValueError("battery.pack / hub.size 'auto' with several rotor types needs a layout: run once with a typed "
                              "pack, then give that results file as battery.auto.layout_from")
         self.has_data = {nm: propulsion.has_data(types[nm]["propulsion"]) for nm in counts}
-        self._units, self.calculated = {}, set()                   # rotor types without measured propeller data
+        self._units, self.calculated, self.estimated = {}, set(), set()      # rotor types without measured propeller data
 
     # -- rotors on a pack ------------------------------------------------------
     def units(self, pack):
@@ -400,6 +400,8 @@ class Sizer:
             for nm, e in extras.items():
                 if ((e["prop_data"] or {}).get("chosen") or {}).get("kind") == "calculated" or self.types[nm]["propulsion"].get("prop_file"):
                     self.calculated.add(nm)
+                if ((e["prop_data"] or {}).get("chosen") or {}).get("kind") == "estimated":
+                    self.estimated.add(nm)
         return self._units[key]
 
     def typed_curve(self, nm):
@@ -656,7 +658,7 @@ def choose(cfg, types, counts, base_dir, layout=None):
     return dict(best=best, rows=rows, target=target, reached=bool(enough), valid=bool(good), close=bool(not good and close), cells=cells, cells_from=cells_from,
                 layout=sizer.layout.source if sizer.layout else "typical layout (no search yet)", ceiling=ceiling,
                 tried=len(rows), margin=sizer.margin, upright=sizer.upright, on_best=sizer.on_best, typed_requirement=typed_target > 0,
-                power_from="typed" if not all(sizer.has_data.values()) else ("calculated" if sizer.calculated else "measured"))
+                power_from="typed" if not all(sizer.has_data.values()) else ("calculated" if sizer.calculated else "estimated" if sizer.estimated else "measured"))
 
 
 # -----------------------------------------------------------------------------
@@ -759,7 +761,9 @@ def report(found, top=0):
             out.append("  What helps: bigger or more efficient propellers, less frame weight, or a smaller set of allowed angles.")
         out.append("  The flight time is NOT enforced in the search." if not found.get("typed_requirement") else
                    "  requirements.min_flight_time_min is typed, so it stays a must-have: expect no valid design.")
-    if found["power_from"] != "measured":
+    if found["power_from"] == "estimated":
+        out.append("  CAREFUL, thrust and power are an ESTIMATE from tests of similar motors and propellers (thrust.py), not a test of yours.")
+    elif found["power_from"] != "measured":
         out.append("  CAREFUL, the power is a " + ("calculation from a propeller file" if found["power_from"] == "calculated" else
                    "rough formula from typed numbers") + ", not a test. For a 5-inch FPV motor such a calculation gave 1.6 x too little power, so 1.6 x "
                    "too many minutes. The maker's test table (propulsion.thrust_table) is much safer.")

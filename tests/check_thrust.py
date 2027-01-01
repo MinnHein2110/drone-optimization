@@ -1,0 +1,141 @@
+"""
+Checks of the thrust table from part names (thrust.py) and the ESC size, version 3.10: the data file against physics, names, a real
+test given back unchanged, the estimate against every real test it was not allowed to see, 3D propellers against the published numbers for
+the Gemfan 513D, the ESC size against Ohm's law, and opt.py's config with thrust_table: auto.
+"""
+import contextlib
+import io
+import math
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+import numpy as np                      # noqa: E402
+import yaml                             # noqa: E402
+import thrust as th                     # noqa: E402
+import propulsion as pr                 # noqa: E402
+
+TMP = tempfile.mkdtemp()
+fails = 0
+
+
+def check(name, cond, detail=""):
+    global fails
+    fails += not cond
+    print(f"  {'PASS' if cond else 'FAIL'}  thrust table: {name}" + (f" ({detail})" if detail else ""))
+
+
+def refused(f, word):
+    try:
+        f()
+    except ValueError as e:
+        return word in str(e)
+    return False
+
+
+def power_at(rows, newton):
+    return float(np.exp(np.interp(math.log(newton), np.log(rows["thrust"]), np.log(rows["watts"]))))
+
+
+# --- the data file ----------------------------------------------------------------------------------------------------------
+tests = th.load_tests()
+check("the data file is read", len(tests) > 500 and sum(len(t.thrust) for t in tests) > 3500, f"{len(tests)} tests, {sum(len(t.thrust) for t in tests)} rows")
+check("every test has a link", all(t.source.startswith("http") for t in tests))
+worst = max(float(np.max(t.thrust ** 1.5 / np.sqrt(2 * t.rho * math.pi * (t.d * th.INCH / 2) ** 2) / t.watts)) for t in tests)
+check("no test beats an ideal propeller", worst < 0.8, f"best total efficiency {worst:.2f}")
+check("no test runs faster than KV x volts", all(np.nanmax(t.rpm / (t.kv * t.volts)) < 1.05 for t in tests if np.isfinite(t.rpm).any()))
+
+# --- names ------------------------------------------------------------------------------------------------------------------
+m = th.Motor("brotherhobby LPD2306.5 2000 kv")
+check("a motor is found however it is typed", m.key == ("brotherhobby", "lpd2306.5") and m.kv == 2000)
+check("V2306 V3 is not V2306 V2", th.Motor("T-Motor Velox V2306 V3 1950KV").key == ("tmotor", "v2306v3") and th.Motor("T-Motor V2306 V2 1950KV").key == ("tmotor", "v2306v2"))
+check("an unknown model is not taken for a similar one", th.Motor("T-Motor V2306 V9 1950KV").key is None)
+p = th.Prop("Gemfan 513D 5.1x3.5x3 3D")
+check("size, blades and 3D are read", (p.d, p.p, p.blades, p.three_d) == (5.1, 3.5, 3, True))
+check("the 3D in 513D alone does not make a propeller 3D", not th.Prop("Gemfan 513D 5.1x3.5x3").three_d)
+check("a tested propeller needs no size", (th.Prop("T-Motor T5147-3").d, th.Prop("T-Motor T5147-3").p) == (5.1, 4.7))
+check("millimetres", abs(th.Prop("129x89 mm").d - 5.079) < 0.01)
+check("a name without a size is refused with help", refused(lambda: th.Prop("Gemfan 513D"), "diameter x pitch"))
+check("a motor without KV is refused", refused(lambda: th.make("BrotherHobby LPD 2306.5", "5x4x3", rated_voltage=22.2), "KV"))
+check("an unknown motor needs its weight", refused(lambda: th.make("Nobody X1 2000KV", "5x4x3", rated_voltage=22.2), "weight"))
+
+# --- a real test ------------------------------------------------------------------------------------------------------------
+real = th.make("T-Motor V2306 V3 1950KV", "T-Motor T5147-3", rated_voltage=22.2)
+src = next(t for t in tests if t.mkey == ("tmotor", "v2306v3") and t.kv == 1950 and t.prop.startswith("T5147"))
+spec = pr.MotorSpec(kv_rpm_per_v=1950, resistance_ohm=real["R"], no_load_current_a=real["I0"], current_max_a=math.inf)
+prop, motor, info = pr.read_thrust_table(dict(name="x", kind=real["kind"], text=real["text"], warnings=[]), spec, real["R"], 1.225, 5.1 * th.INCH)
+unit = pr.Unit("u", 1, prop, motor, {}, 0.004, 0.034, 0.03, 0.13)
+top = unit.at(1.0, float(src.volts[-1]), 1.225)
+check("a real test is used when there is one", real["kind"] == "measured" and info["chosen"]["kind"] == "measured")
+check("and gives the maker's thrust and watts back", abs(top.thrust_n / src.thrust[-1] - 1) < 0.01 and abs(top.battery_power_w / src.watts[-1] - 1) < 0.01,
+      f"{top.thrust_n:.2f} N / {src.thrust[-1]:.2f} N, {top.battery_power_w:.0f} W / {src.watts[-1]:.0f} W")
+
+# --- the estimate against tests it did not see --------------------------------------------------------------------------------
+with contextlib.redirect_stdout(io.StringIO()):
+    result = th.check()
+for mode, (t50, p50, t90, p90) in th.TYPICAL_ERROR.items():
+    a = np.abs([e[1] for e in result[mode]]) * 100
+    b = np.abs([e[2] for e in result[mode] if e[2] is not None]) * 100
+    got = (np.median(a), np.median(b), np.percentile(a, 90), np.percentile(b, 90))
+    check(f"errors on {len(a)} hidden tests are what the report says ({mode})", all(g <= w + 1.5 for g, w in zip(got, (t50, p50, t90, p90))),
+          "thrust / power, half within {:.0f} / {:.0f}%, nine of ten within {:.0f} / {:.0f}%".format(*got))
+
+# --- 3D propellers: nothing in thrust.py was fitted to these ------------------------------------------------------------------
+mine = th.make("BrotherHobby LPD 2306.5 2000KV", "Gemfan 513D 5.1x3.5x3 3D", rated_voltage=22.2)
+est = th.estimate(m, p, 23.4)["rows"]
+check("a 3D propeller is marked as an estimate", mine["kind"] == "estimate" and "ESTIMATE" in mine["text"].splitlines()[0])
+check("513D on the LPD motor: 12.6 N published (arXiv 2209.10024)", abs(est["thrust"][-1] / 12.6 - 1) < 0.15, f"estimate {est['thrust'][-1]:.1f} N")
+quad = th.estimate(th.Motor("T-Motor F60 PRO V 1950KV"), p, 23.4)["rows"]
+pairs = [(1.05 * 9.81 / 4, 88.0), (1.27 * 9.81 / 4, 121.0)]
+check("513D quadcopter: hover watts per motor (PMC12606098, whole drone)", all(0.75 < power_at(quad, n) / w < 1.1 for n, w in pairs),
+      ", ".join(f"{power_at(quad, n):.0f} / {w:.0f} W at {n:.1f} N" for n, w in pairs))
+rt, rq, _ = th.symmetric_ratio(5.1, 3.5, 3.0, 0.16, 30000)
+check("a symmetric blade gives less thrust and needs less torque", 0.55 < rt < 0.9 and 0.6 < rq < 1.0 and rq > rt, f"{rt:.2f} x, {rq:.2f} x")
+
+# --- ESC --------------------------------------------------------------------------------------------------------------------
+e = pr.esc_size(unit, 25.2, 1.225)
+check("ESC: 20% above the full-throttle amps, rounded up", e["size"] in pr.ESC_SIZES and 1.2 * e["amps"] <= e["size"] < 1.2 * e["amps"] + 20, f"{e['amps']:.1f} A -> {e['size']} A")
+op = unit.at(1.0, 25.2, 1.225)
+check("ESC: amps follow Ohm's law", abs(e["amps"] - (25.2 - op.rpm / motor.kv_rpm_per_v) / real["R"]) < 0.02 * e["amps"])
+small = pr.Unit("u", 1, prop, motor, {"esc_max_current": 20}, 0.004, 0.034, 0.03, 0.13)
+e2 = pr.esc_size(small, 25.2, 1.225, 20)
+check("ESC: a typed one still limits the thrust and is called too small", small.i_limit == 20 and e2["size"] == e["size"] and "too small" in e2["warnings"][0])
+
+# --- opt.py ------------------------------------------------------------------------------------------------------------------
+cfg = dict(rotors=dict(count=8), propeller=dict(mass=0.0044), motor=dict(max_thrust_reverse=1), hub=dict(mass=0.5),
+           propulsion=dict(thrust_table="auto", motor="BrotherHobby LPD 2306.5 2000KV", prop="Gemfan 513D 5.1x3.5x3 3D", esc_max_current="auto"),
+           battery=dict(pack="6S 5000mAh 100C 750g"))
+path = os.path.join(TMP, "auto.yaml")
+with open(path, "w") as fh:
+    yaml.safe_dump(cfg, fh)
+code = ("import json,opt,yaml; t=opt.ROTOR_TYPES['base']; opt.print_rotor_table(8); yaml.safe_dump(opt.CFG, open(r'%s','w')); "
+        "print('@'+json.dumps([t['T_fwd'],t['T_rev'],t['D_prop'],t['m_motor'],opt.CFG['propeller']['pitch'],opt.CFG['power']['reverse_power_factor'],t['derived']['esc']['size']]))")
+
+
+def run(config, saved):
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.argv=['opt.py','--config',r'%s']; " % config + code % saved], cwd=ROOT, capture_output=True, text=True)
+    import json
+    line = [ln for ln in r.stdout.splitlines() if ln.startswith("@")]
+    return (json.loads(line[0][1:]) if line else None), r.stdout + r.stderr
+
+
+got, text = run(path, os.path.join(TMP, "used.yaml"))
+check("opt.py loads thrust_table: auto", got is not None, "" if got else text[-400:])
+if got:
+    check("prop size, pitch and motor weight are filled in", abs(got[2] - 0.12954) < 1e-6 and abs(got[4] - 0.0889) < 1e-6 and abs(got[3] - 0.034) < 1e-9)
+    check("a 3D propeller pushes equally both ways", got[0] == got[1] and got[5] == 1.0)
+    check("the report shows the ESC and the estimate", "ESC: " in text and "ESTIMATE, not a measurement" in text, f"{got[6]} A")
+    again, text2 = run(os.path.join(TMP, "used.yaml"), os.path.join(TMP, "used2.yaml"))
+    check("the saved config gives the same numbers", again == got, "" if again else text2[-400:])
+cfg["propeller"]["diameter"] = 0.2
+with open(path, "w") as fh:
+    yaml.safe_dump(cfg, fh)
+check("a typed diameter that does not fit the name is refused", "propeller.diameter says" in run(path, os.path.join(TMP, "u.yaml"))[1])
+
+print("thrust table: all passed" if not fails else f"thrust table: {fails} FAILED")
+sys.exit(1 if fails else 0)
