@@ -159,5 +159,36 @@ else:
     check("flight-limited payload: meets the hover time with it, not with 2% more", ok,
           f"({mp:.3f} kg: {f_at:.1f} min, +2%: {f_more if f_more is None else round(f_more, 1)} min, required {req})")
 
+# 8. version 3.6: full throttle keeps the pack above its cutoff voltage, at the end of the flight
+racing = dict(p, motor_kv=700, motor_resistance=0.05, motor_max_current=200, esc_max_current=None)
+unit8 = pr.Unit("base", 8, prop, pr.load_motor(racing, base_dir), racing, 0.03, 0.12, 0.045, spec["D_prop"])
+small = pr.Pack(dict(pack="6S 3000mAh 100C"), dict(usable_fraction=0.8, battery_wh=0.0), base_dir)
+v, pts, th, i_pack, limit = pr.full_throttle([unit8], small, rho, small.max_thrust_charge)
+check("small pack, strong motors: held at the cutoff voltage, 20% charge",
+      abs(v - small.cutoff_v) < 1e-3 * v and limit["base"] == "battery cutoff voltage" and abs(small.max_thrust_charge - 0.2) < 1e-9,
+      f"({v / 6:.3f} V per cell, throttle {th['base']:.2f})")
+check("2% more throttle would go below it",
+      pr.solve_bus([unit8], {"base": 1.02 * th["base"]}, small, small.max_thrust_charge, rho)[0] < small.cutoff_v)
+v2, pts2, *_ = pr.full_throttle([unit8], small, rho, small.max_thrust_charge, 300.0)
+check("rotors without data load the pack too: less thrust is left", pts2["base"].thrust_n < pts["base"].thrust_n - 1e-3)
+fixed = pr.Pack(dict(voltage=22.2, max_current=30.0), dict(usable_fraction=0.8, battery_wh=100.0), base_dir)
+check("fixed-voltage pack: no flight time above its current limit",
+      fixed.flight_minutes(22.2 * 29.0) > 0.0 and fixed.flight_minutes(22.2 * 31.0) == 0.0)
+
+# 9. version 3.6: reverse thrust follows the parts; a type with its own typed prop or thrust keeps its numbers
+over = {"propulsion": {k: v_ for k, v_ in cfg["propulsion"].items()}, "battery": {"pack": cfg["battery"]["pack"]},
+        "motor": {"max_thrust_reverse": 10.0},
+        "rotor_types": {"steer": {"count": 2, "propeller": {"diameter": 0.127}, "motor": {"max_thrust_forward": 9.0, "max_thrust_reverse": 6.0}},
+                        "lift": {"count": 6}}}
+os.environ.pop("DRONE_OPT_PROPULSION", None)
+c9 = opt._deep_merge(opt.DEFAULT_CONFIG, over)
+opt._check_config(c9, over)
+types = opt.resolve_rotor_types(c9, base_dir)
+check("reversible rotor with propeller data: reverse = 0.73 x the computed forward thrust",
+      types["lift"]["derived"] is not None and abs(types["lift"]["T_rev"] - 0.73 * types["lift"]["T_fwd"]) < 1e-9,
+      f"({types['lift']['T_fwd']:.1f} / {types['lift']['T_rev']:.1f} N)")
+check("a type with typed prop and thrust keeps them", types["steer"]["derived"] is None and types["steer"]["T_fwd"] == 9.0
+      and types["steer"]["D_prop"] == 0.127 and types["steer"]["T_rev"] == 6.0)
+
 print("ALL PROPULSION CHECKS PASSED" if fails == 0 else f"{fails} PROPULSION CHECK(S) FAILED")
 sys.exit(1 if fails else 0)
