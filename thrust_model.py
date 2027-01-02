@@ -12,6 +12,8 @@ rule of its own, and no error, margin or correction is typed in: all of them fol
    another propeller therefore needs no special case.
 3. HOW SURE: the process also says how uncertain each estimate is.  That is checked by hiding whole motor families, estimating them and
    counting how far off they really are; the error in the reports and the spare amps of the ESC come from that count.
+4. KNOWN TESTS (version 3.12): what the printed data cannot show is mostly the same for all propellers on one motor.  So the error of
+   the estimate at a test of this motor says what to correct at another propeller.  Counted apart, with one test of each hidden motor given.
 
 Learning takes about a minute.  The result is kept in data/thrust_model.json and made again when a data file changes.
 """
@@ -31,7 +33,7 @@ TARGETS = ("thrust", "watts", "rpm", "part")
 ALIKE = ("motor and KV", "motor", "maker", "test bench", "propeller")
 FOLDS = 8
 LEVELS = (0.5, 1, 2, 5, 10, 25, 50, 75, 90, 95, 98, 99, 99.5)          # percentiles kept of the errors that were counted
-FORMAT = 1                          # raise when the method changes: the kept result is then made again
+FORMAT = 2                          # raise when the method changes: the kept result is then made again
 
 
 def family(maker, model):
@@ -107,6 +109,11 @@ class Process:
         k = self._cov(X, self.X[self.i], groups, self.groups[self.i])
         own = math.exp(2 * self.h[X.shape[1]]) + math.exp(2 * self.h[X.shape[1] + 1]) * (1.0 + np.sum(X * X, axis=1)) + np.exp(2 * self.h[-len(ALIKE) - 1:]).sum()
         return k @ self.a, np.sqrt(own - np.einsum("ij,ji->i", k, cho_solve(self.L, k.T)))
+
+    def joint(self, X, groups):
+        """Mean and full covariance of several pairs at once."""
+        k = self._cov(X, self.X[self.i], groups, self.groups[self.i])
+        return k @ self.a, self._cov(X, X, groups, groups) - k @ cho_solve(self.L, k.T)
 
     def without_each(self):
         """(error, sd) of every test when only this one test is hidden."""
@@ -201,17 +208,60 @@ class Model:
 
     def _count(self):
         """Hide whole motor families, estimate them: percentiles of error / stated uncertainty, and of the error itself (log)."""
-        out = {}
+        out, every = {}, []
+
+        def count(e, s):
+            ok = np.isfinite(e)
+            return dict(tests=int(ok.sum()), ratio=np.percentile(e[ok] / s[ok], LEVELS).tolist(), error=np.percentile(e[ok], LEVELS).tolist(),
+                        size=np.percentile(np.abs(e[ok] / s[ok]), LEVELS).tolist())
         for k in TARGETS:
             e, s = self.hidden(k)
-            ok = np.isfinite(e)
-            out[k] = dict(tests=int(ok.sum()), ratio=np.percentile(e[ok] / s[ok], LEVELS).tolist(), error=np.percentile(e[ok], LEVELS).tolist(),
-                          size=np.percentile(np.abs(e[ok] / s[ok]), LEVELS).tolist())
+            every.append(e)
+            out[k] = count(e, s)
+        full = np.array(every)[:, np.all(np.isfinite(every), axis=0)]
+        out["together"] = (full @ full.T / full.shape[1]).tolist()          # how the errors of the targets go together
+        self.counted = out
+        out["one known"] = {k: count(*v) for k, v in self.hidden_known(1).items()}
         return out
+
+    def folds(self):
+        return np.array([int(hashlib.md5(family(*t.mkey).encode()).hexdigest(), 16) % FOLDS for t in self.tests])
+
+    def hidden_known(self, n):
+        """The same when n full-throttle tests (thrust and watts) of that motor with other propellers are known: {target: (error, uncertainty)}"""
+        fold, first = self.folds(), {k: self.hidden(k)[0] for k in TARGETS}
+        motors = {}
+        for i, t in enumerate(self.tests):
+            motors.setdefault((t.mkey, t.kv), []).append(i)
+        out = {k: (np.full(len(fold), np.nan), np.full(len(fold), np.nan)) for k in TARGETS}
+        mix = lambda i, j: hashlib.md5(f"{i}-{j}".encode()).hexdigest()                            # noqa: E731   any n of them, the same every time
+        told = {}
+        for i, t in enumerate(self.tests):
+            others = [j for j in motors[(t.mkey, t.kv)] if self.tests[j].pkey[2:] != t.pkey[2:]]
+            if len(others) >= n:
+                told[i] = sorted(others, key=lambda j: mix(i, j))[:n]
+        filled = {j: self.fill({k: -first[k][j] for k in ("thrust", "watts")}) for j in {j for v in told.values() for j in v}}
+        for t, k in enumerate(TARGETS):
+            p = self.gp[k]
+            for f in range(FOLDS):
+                at = np.flatnonzero(fold == f)
+                m, V = p.use(fold != f).joint(p.X[at], p.groups[at])
+                for q, i in enumerate(at):
+                    if i in told and np.isfinite(p.y[i]):
+                        shift, var = self._correct(V, q, np.searchsorted(at, told[i]), [filled[j] for j in told[i]], t)
+                        out[k][0][i], out[k][1][i] = m[q] + shift - p.y[i], math.sqrt(var)
+            p.use()
+        return out
+
+    def _correct(self, V, q, known, filled, t):
+        """Shift and remaining variance of estimate q when the errors of the known ones are given (V = covariance of all)."""
+        noise = math.exp(2 * self.gp[TARGETS[t]].h[-1])
+        gain = np.linalg.solve(V[np.ix_(known, known)] + np.diag([noise + f[1][t] for f in filled]), V[known, q])
+        return float(gain @ [f[0][t] for f in filled]), max(float(V[q, q] - gain @ V[known, q]), 0.0)
 
     def hidden(self, k):
         """(log of estimate / test, stated uncertainty) of every test, its whole motor family hidden."""
-        fold = np.array([int(hashlib.md5(family(*t.mkey).encode()).hexdigest(), 16) % FOLDS for t in self.tests])
+        fold = self.folds()
         p = self.gp[k]
         e, s = np.full(len(fold), np.nan), np.full(len(fold), np.nan)
         for f in range(FOLDS):
@@ -247,28 +297,73 @@ class Model:
         return ((i - I0) / (amps - I0) - share ** 2) / (1.0 - share ** 2)
 
     # -- use ---------------------------------------------------------------------------------------------------------------------------
-    def full_throttle(self, motor, kv, prop, prop_key, volts, mass_g, R, I0):
-        """Estimates for a pair with a NORMAL propeller: {target: (value, uncertainty of its log)}"""
-        one = lambda v: np.array([float(v)])                                                      # noqa: E731
-        c = dict(d=one(prop.diameter_m), p=one(prop.p / prop.d), blades=one(prop.blades), kv=one(kv), volts=one(volts), mass=one(mass_g), rho=one(RHO0), R=one(R), I0=one(I0))
+    def full_throttle(self, motor, kv, pairs, mass_g, R, I0, known=()):
+        """
+        Estimates for one motor with the NORMAL propeller of pairs[0] = (prop, prop_key, volts): {target: (value,
+        (uncertainty of its log, the same without any test of this motor))}; the first is None when the motor was never tested.
+        known[j] = {target: log(measured / estimated)} of pairs[1 + j]: what the user knows about this very motor.  The estimate moves by
+        as much as such an error at pairs[1 + j] says about pairs[0].  pairs[j][3] (or nothing) = {target: log of what the blade calculation
+        changed} of a 3D propeller: no test says how good that calculation is, so a known test of the same 3D propeller may correct all of it.
+        """
+        n, col = len(pairs), lambda f: np.array([float(f(p)) for p in pairs])                      # noqa: E731
+        c = dict(d=col(lambda p: p[0].diameter_m), p=col(lambda p: p[0].p / p[0].d), blades=col(lambda p: p[0].blades), volts=col(lambda p: p[2]),
+                 **{k: np.full(n, float(v)) for k, v in dict(kv=kv, mass=mass_g, rho=RHO0, R=R, I0=I0).items()})
         X, base = self._inputs(c)
-        g = np.array([self.group(motor, kv, None, prop_key)])
+        g = np.array([self.group(motor, kv, None, p[1]) for p in pairs])
+        own = self.groups.max() + 1 if len(self.groups) else 0
+        g[:, 3] = own + 3 + n                                                                          # = what the bench of the known tests would measure
+        for j in range(3):                                                                        # a motor nobody tested is still the same motor in all pairs
+            g[g[:, j] < 0, j] = own + j
+        for j in range(n):
+            if g[j, -1] < 0:
+                g[j, -1] = own + 3 + next(i for i in range(n) if pairs[i][0].like(pairs[j][0]))
         out = {}
-        for k in TARGETS:
-            m, s = self.gp[k].estimate((X - self.mid) / self.wide, g)
-            out[k] = (float(base[k][0] * math.exp(m[0])), float(s[0]))
+        filled = [self.fill(k) for k in known]
+        mine = np.array([t.mkey == motor for t in self.tests])
+        for t, k in enumerate(TARGETS):
+            m, V = self.gp[k].joint((X - self.mid) / self.wide, g)
+            shift, blade = 0.0, np.array([p[3].get(k, 0.0) if p[3] else 0.0 for p in pairs])
+            extra = np.outer(blade, blade) * [[a[0].like(b[0]) for b in pairs] for a in pairs]
+            V = V + extra
+            var = V[0, 0]
+            if known:
+                shift, var = self._correct(V, 0, np.arange(1, n), filled, t)
+            if not extra[0, 1:].any():
+                var -= extra[0, 0]                   # not in the number: the report says it in words
+            alone = V[0, 0] - extra[0, 0]
+            if mine.any():
+                p = self.gp[k]
+                alone = p.use(~mine).joint(((X - self.mid) / self.wide)[:1], g[:1])[1][0, 0]
+                p.use()
+            out[k] = (float(base[k][0] * math.exp(m[0] + shift)), (math.sqrt(max(var, 0.0)) if known or mine.any() else None, math.sqrt(alone)))
         return out
+
+    def fill(self, known):
+        """(error, extra variance) of every target when only some were measured: the rest from how the errors go together."""
+        C = np.array(self.counted["together"])
+        a = [i for i, k in enumerate(TARGETS) if k in known]
+        e, v = np.zeros(len(TARGETS)), np.diag(C).copy()
+        if a:
+            B = np.linalg.solve(C[np.ix_(a, a)], C[a])
+            e, v = np.array([known[TARGETS[i]] for i in a]) @ B, np.maximum(v - np.sum(C[a] * B, axis=0), 0.0)
+            v[a] = 0.0
+        return e, v
 
     def hot(self, R):
         return math.exp(self.x[9]) * R
 
-    def within(self, k, s, percent):
-        """percent of the estimates with uncertainty s are closer than this (a share: 0.1 = 10%)"""
-        return math.exp(s * float(np.interp(percent, LEVELS, self.counted[k]["size"]))) - 1.0
+    def within(self, k, unsure, percent):
+        """percent of the estimates that are as uncertain as this one are closer than this (a share: 0.1 = 10%).  unsure: from full_throttle"""
+        return math.exp(min(s * float(np.interp(percent, LEVELS, table[k]["size"])) for s, table in self._tables(unsure, k))) - 1.0
 
-    def spare(self, s, percent):
+    def spare(self, unsure, percent):
         """Factor on estimated watts (so amps) that is enough in this many % of the cases."""
-        return max(1.0, math.exp(-s * float(np.interp(100.0 - percent, LEVELS, self.counted["watts"]["ratio"]))))
+        return max(1.0, math.exp(min(-s * float(np.interp(100.0 - percent, LEVELS, table["watts"]["ratio"])) for s, table in self._tables(unsure, "watts"))))
+
+    def _tables(self, unsure, k):
+        """Uncertainty and the count that belongs to it.  A test of the motor has its own count, and never makes an estimate less certain."""
+        with_test, without = unsure[k]
+        return [(without, self.counted)] + ([(with_test, self.counted["one known"])] if with_test is not None else [])
 
     def spare_any(self, percent):
         """The same for an estimate of unknown quality: as far off as hidden motors were."""
@@ -277,7 +372,7 @@ class Model:
     def spare_tested(self, percent):
         """The same when this very pair was tested: how much two tests of one pair on different benches differ."""
         h = self.gp["watts"].h
-        return self.spare(math.sqrt(math.exp(2 * h[-1]) + math.exp(2 * h[-2 - ALIKE[::-1].index("test bench")])), percent)
+        return self.spare(dict(watts=(None, math.sqrt(math.exp(2 * h[-1]) + math.exp(2 * h[-2 - ALIKE[::-1].index("test bench")])))), percent)
 
     def to_keep(self):
         return dict(physics=self.x.tolist(), learned={k: p.h.tolist() for k, p in self.gp.items()}, counted=self.counted)

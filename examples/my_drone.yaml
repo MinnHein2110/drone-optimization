@@ -32,6 +32,8 @@ propulsion:                      # version 3.10: the thrust comes from the names
   thrust_table: auto             # a real test when data/motor_tests.csv has one, otherwise an ESTIMATE.  Your own test: put its file name here
   motor: "BrotherHobby LPD 2306.5 2000KV"
   prop: "Gemfan 513D 5.1x3.5x3 3D"     # diameter x pitch x blades in inches; 3D = pushes both ways (Pyrodrone prints pitch 4.9)
+  known_tests: []                # got a real test of this motor?  Full throttle, any propeller, like "HQ 5x4.3x3, 23.5 V, 1800 g, 46 A"
+                                 # (the shop's 2048 g with the HQ 5.1x4.1x3 is already in the data)
   motor_max_current: 52.9        # A, from the listing (a short peak, the motor gets very hot there)
   motor_rated_voltage: 22.2      # V: 6S battery
   esc_max_current: auto          # the report says which ESC size you need; type yours here to check it

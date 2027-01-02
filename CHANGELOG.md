@@ -1,3 +1,16 @@
+# opt.py 3.12: known tests of your own motor correct the estimate (Jan 2027)
+
+- **`propulsion.known_tests`** (and `thrust.py --known`): type one or two full-throttle tests of your motor with any propeller, "HQ 5x4.3x3, 23.5 V, 1800 g, 46 A".
+  The estimate moves by as much as the error at that test says about your propeller; how much that is was learned from the data, not typed in.
+- On locked-away tests, nine of ten are within 9% in full-throttle thrust with two known tests (25% without), 15% in amps (32%) and 25% in power at 40% thrust (38%).
+  With one: 11%, 16%, 23%. `python thrust.py --compare --tests-known 1` repeats the maker part.
+- **Trained models were compared**: physics-informed neural network, plain neural network, decision trees, each with every motor hidden from its training. None was better,
+  so none was added. The scripts are not part of the code.
+- **The stated error and the ESC margin were too small in 3.11 for a motor that has other tests**: the count came from motors without any. They now have their own count. For the 513D
+  on the LPD motor the margin is 1.37 x instead of 1.27 x, so 55.2 A is needed and the next size is 60 A (3.11: 51 A, size 55 A).
+
+Without known tests the thrust table is the same as in 3.11.
+
 # opt.py 3.11: the thrust and ESC estimate is learned from tests, not typed in (Jan 2027)
 
 - **No hand-set corrections**: the trends, the table of typical errors, the volts factor and the fixed 20% for the ESC are gone. `thrust_model.py` fits the physics of

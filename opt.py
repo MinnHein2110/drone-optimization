@@ -104,8 +104,10 @@ from attitude import best_attitude
 #
 # Version 3.11 (Jan 2027): that estimate and the ESC margin are learned from 1032 real tests instead of typed-in trends and a fixed 20%
 # (thrust_model.py); propulsion.esc_confidence says in how many % of the cases the ESC must be big enough.
+#
+# Version 3.12 (Jan 2027): propulsion.known_tests: one or two full-throttle tests of your own motor, with any propeller, correct the estimate.
 
-VERSION = "3.11"
+VERSION = "3.12"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -223,6 +225,7 @@ DEFAULT_CONFIG = {
         "thrust_table": None,             # v3.8: or the motor maker's test table (CSV: voltage, current, rpm, thrust);
                                           # v3.10: "auto" = made from `motor` and `prop` (thrust.py)
         "motor": None,                    # v3.10: the motor's name and KV for thrust_table "auto", e.g. "T-Motor V2306 V3 1950KV"
+        "known_tests": None,              # v3.12: for thrust_table "auto": tests of this motor, e.g. ["HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A"]
         "motor_file": None,               # QPROP motor file, or the four numbers below
         "motor_kv": None,                 # rpm/V
         "motor_resistance": None,         # ohm, winding resistance (None = estimated from motor_max_current, v3.5)
@@ -696,6 +699,8 @@ def _check_config(cfg, user=None):
         where = "propulsion" if nm == BASE_TYPE else f"rotor_types.{nm}.propulsion"
         need(tp["esc_max_current"] in (None, "auto") or (isinstance(tp["esc_max_current"], (int, float)) and float(tp["esc_max_current"]) > 0),
              f"{where}.esc_max_current must be amps or auto")
+        need(isinstance(tp["known_tests"] or [], list) and all(isinstance(k, str) for k in tp["known_tests"] or []),
+             f"{where}.known_tests must be a list of texts like 'HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A'")
         need(tp["esc_confidence"] is None or (isinstance(tp["esc_confidence"], (int, float)) and 50 <= float(tp["esc_confidence"]) <= 99.5),
              f"{where}.esc_confidence must be between 50 and 99.5 (%)")
         need(sum(bool(tp[k]) for k in ("prop", "prop_file", "thrust_table")) <= 1,

@@ -1,5 +1,5 @@
 """
-Thrust table of a motor and a propeller from the names printed on them (version 3.10, learned estimate since 3.11).
+Thrust table of a motor and a propeller from the names printed on them (version 3.10, learned estimate since 3.11, known_tests since 3.12).
 
     propulsion:
       thrust_table: auto
@@ -15,7 +15,7 @@ Thrust table of a motor and a propeller from the names printed on them (version 
 1. A REAL TEST of this motor, KV and propeller in data/motor_tests.csv (1032 tests, 2 Jan 2027) is used as it is.
 2. Otherwise the table is an ESTIMATE, and says so everywhere.  thrust_model.py: the physics of a motor and a propeller, plus a correction
    learned from all real tests.  Thrust, watts and rpm at full throttle and watts at 40% thrust come from there, each with how uncertain
-   it is; thrust ~ rpm^(2 + a) and torque = a part that grows with rpm^2 + a part that does not join the two points.
+   it is.  Tests of the motor that the user types (propulsion.known_tests, --known) shift the estimate (version 3.12).  Thrust ~ rpm^(2 + a) and torque = a part that grows with rpm^2 + a part that does not join the two points.
 3. 3D propellers: the data file has no test of one, nobody seems to have published one.  PyThrust calculates a typical blade of this size
    twice, with a normal (curved) and with a symmetric section, and the ratio of the two is applied to the normal propeller's
    coefficients.  The blade's width is set so that the normal one gives the thrust coefficient of step 2; the sections are assumptions
@@ -204,9 +204,41 @@ class Prop:
     def size_of(self, t):
         return abs(t.d - self.d) <= SAME_SIZE and abs(t.p - self.p) <= SAME_SIZE and t.blades == self.blades
 
+    def like(self, other):
+        """The same propeller as another one that was typed."""
+        return (self.d, self.p, self.blades, self.kind, _plain(self.maker)) == (other.d, other.p, other.blades, other.kind, _plain(other.maker))
+
     @property
     def diameter_m(self):
         return self.d * INCH
+
+
+class Known:
+    """
+    One full-throttle test of the user's own motor, typed as text: propeller, volts, thrust and amps (or watts), rpm if there is one:
+    "HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A".  A shop page or one minute on a thrust stand is enough.
+    """
+    _UNITS = (("volts", r"v(?:olts?)?", 1.0), ("grams", r"g(?:rams?)?", 1.0), ("grams", r"kg", 1000.0), ("grams", r"n", 1.0 / GRAM), ("amps", r"a(?:mps?)?", 1.0),
+              ("watts", r"w(?:atts?)?", 1.0), ("rpm", r"rpm", 1.0))
+
+    def __init__(self, text):
+        self.text, got = str(text).strip(), {}
+        parts = [s.strip() for s in re.split(r"[,;]", self.text)]
+        for s in parts[1:]:
+            hit = next(((k, float(m.group(1)) * f) for k, unit, f in self._UNITS for m in [re.fullmatch(r"(\d+(?:\.\d+)?)\s*" + unit, s, re.I)] if m), None)
+            if hit is None:
+                raise ValueError(f"known test '{self.text}': '{s}' is not understood; write it like 'HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A'")
+            got[hit[0]] = hit[1]
+        self.prop, self.volts, self.rpm = Prop(parts[0]), got.get("volts"), got.get("rpm")
+        self.watts = got.get("watts") or (got["amps"] * self.volts if got.get("amps") and self.volts else None)
+        self.thrust = got["grams"] * GRAM if got.get("grams") else None
+        if not (self.volts and self.thrust):
+            raise ValueError(f"known test '{self.text}': the volts and the thrust are needed, e.g. 'HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A'")
+        if self.watts and self.thrust ** 1.5 / math.sqrt(2 * RHO0 * math.pi * (self.prop.diameter_m / 2) ** 2) > 0.85 * self.watts:
+            raise ValueError(f"known test '{self.text}': no propeller of this size makes that much thrust from {self.watts:.0f} W; check the numbers")
+
+    def measured(self):
+        return {k: v for k, v in (("thrust", self.thrust), ("watts", self.watts), ("rpm", self.rpm)) if v}
 
 
 # -----------------------------------------------------------------------------
@@ -262,8 +294,11 @@ def resistance(data, R, kv, volts, amps, rpm):
     return max(R, min(data.hot(R), free)) if free > 0 else R
 
 
-def estimate(motor, prop, volts, mass_g=None, r=None, i0=None, data=None):
-    """Estimated rows (V, A, rpm, N, W), how they were made and how uncertain they are."""
+def estimate(motor, prop, volts, mass_g=None, r=None, i0=None, data=None, known=()):
+    """
+    Estimated rows (V, A, rpm, N, W), how they were made and how uncertain they are.  known: Known tests of this very motor (any propeller);
+    each is estimated first, and how far off that was corrects the estimate.
+    """
     data = data or model()
     spec = data.specs.get((*motor.key, motor.kv), {}) if motor.key else {}
     mass_g = spec.get("mass_g") or mass_g
@@ -272,10 +307,26 @@ def estimate(motor, prop, volts, mass_g=None, r=None, i0=None, data=None):
     cold, I0, notes = data.constants(motor.kv, mass_g, spec, r, i0)
     normal = copy.copy(prop)
     normal.kind, normal.three_d = "normal", False
-    own_prop = next((t for t in data.tests if normal.is_same(t)), None)
+    find = lambda p: next((t for t in data.tests if p.is_same(t)), None)                         # noqa: E731
+    own_prop, pairs, off = find(normal), [], []
     own_motor = [t for t in data.tests if motor.key and t.mkey == motor.key]
-    got = data.full_throttle(motor.key or (_plain(motor.maker), None) if motor.maker else motor.key, motor.kv, prop,
-                             (own_prop.pkey[0], *own_prop.pkey[2:]) if own_prop else None, volts, mass_g, cold, I0)
+    fresh, blades = [], {}
+    for k in known:
+        if any(t.kv == motor.kv and k.prop.size_of(t) and abs(t.thrust[-1] / k.thrust - 1) < 0.01 and abs(t.volts[-1] / k.volts - 1) < 0.01 for t in own_motor):
+            notes.append(f"your test '{k.text}' is already in the data file")
+            continue
+        e = estimate(motor, k.prop, k.volts, mass_g, r, i0, data)
+        blades[id(k)] = e["ratio"]
+        off.append({n: math.log(v / e["rows"][n][-1]) for n, v in k.measured().items()})
+        fresh.append(k)
+        notes.append(f"corrected with your test '{k.text}' (the estimate alone: {e['rows']['thrust'][-1] / GRAM:.0f} g, {e['rows']['watts'][-1] / k.volts:.1f} A)")
+    for p, v, rt in [(prop, volts, next((blades[id(k)] for k in fresh if prop.like(k.prop)), None))] + [(k.prop, k.volts, blades[id(k)]) for k in fresh]:
+        changed = rt and dict(thrust=math.log(rt["thrust"]), watts=math.log(rt["torque"]), part=math.log(rt["torque"]))
+        plain = copy.copy(p)
+        plain.kind, plain.three_d = "normal", False
+        t = find(plain)
+        pairs.append((p, (t.pkey[0], *t.pkey[2:]) if t else None, v, changed))
+    got = data.full_throttle(motor.key or (_plain(motor.maker), None) if motor.maker else motor.key, motor.kv, pairs, mass_g, cold, I0, off)
     (thrust, sd_t), (watts, sd_w), (rpm, _), (part, sd_p) = (got[k] for k in thrust_model.TARGETS)
     d, amps = prop.diameter_m, watts / volts
     R = resistance(data, cold, motor.kv, volts, amps, rpm)
@@ -302,7 +353,7 @@ def estimate(motor, prop, volts, mass_g=None, r=None, i0=None, data=None):
                 unsure=dict(thrust=sd_t, watts=sd_w, part=sd_p))
 
 
-def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, i0=None, confidence=None):
+def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, i0=None, confidence=None, known=()):
     """
     The table for a motor and a propeller: dict(kind 'measured' or 'estimate', text (CSV with its notes), motor, prop, R, I0, ...).
     mass in kg; needed only for a motor that data/motor_specs.csv does not have.  esc_margin: full-throttle amps x this is enough for
@@ -333,9 +384,9 @@ def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, 
         out = dict(kind="measured", how=how, R=R, I0=I0, source=test.source, ratio=None, esc_margin=data.spare_tested(confidence))
         head = [f"REAL TEST: {test.motor_name} with {test.prop_name}", f"source: {test.source}"] + ([test.note] if test.note else [])
     else:
-        out = estimate(motor, prop, volts, 1000 * mass if mass else None, r, i0)
+        out = estimate(motor, prop, volts, 1000 * mass if mass else None, r, i0, known=[Known(k) for k in known])
         rows = out.pop("rows")
-        out.update(kind="estimate", source=None, esc_margin=data.spare(out["unsure"]["watts"], confidence))
+        out.update(kind="estimate", source=None, esc_margin=data.spare(out["unsure"], confidence))
         head = [f"ESTIMATE, not a measurement: {motor} with {prop.text}", "No test of this pair is in data/motor_tests.csv. Replace this with your own thrust-stand numbers when you have them."]
         head += out["how"]
         if prop.three_d:
@@ -354,7 +405,7 @@ def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, 
 
 
 def error_text(out, prop):
-    near = {k: [100 * model().within(k, out["unsure"][k], q) for q in (50, 90)] for k in ("thrust", "part")}
+    near = {k: [100 * model().within(k, out["unsure"], q) for q in (50, 90)] for k in ("thrust", "part")}
     return (f"expect errors of about {near['thrust'][0]:.0f}% in full-throttle thrust and {near['part'][0]:.0f}% in power at {100 * PART:.0f}% thrust; one in ten "
             f"is off by more than {near['thrust'][1]:.0f}% and {near['part'][1]:.0f}%" + (" (normal propellers; a 3D one is less certain)" if prop.three_d else ""))
 
@@ -372,7 +423,7 @@ def resolve(pu, mass_kg, default_reverse=True):
         raise ValueError("thrust_table: auto needs propulsion.prop (e.g. 'Gemfan 513D 5.1x3.5x3 3D') and propulsion.motor "
                          "(e.g. 'BrotherHobby LPD 2306.5 2000KV')")
     made = make(pu.get("motor"), pu["prop"], pu.get("motor_kv"), pu.get("motor_rated_voltage"), mass_kg,
-                pu.get("motor_resistance"), pu.get("motor_no_load_current"), pu.get("esc_confidence"))
+                pu.get("motor_resistance"), pu.get("motor_no_load_current"), pu.get("esc_confidence"), [pu["known_tests"]] if isinstance(pu.get("known_tests"), str) else pu.get("known_tests") or ())
     pu.update(motor_kv=float(made["motor"].kv), motor_resistance=float(made["R"]), motor_no_load_current=float(made["I0"]))
     if pu.get("motor_max_current") is None and made["spec"].get("peak_current_a"):
         pu["motor_max_current"] = made["spec"]["peak_current_a"]
@@ -404,24 +455,32 @@ def check(out=print):
     return result
 
 
-def compare(path, out=print):
+def compare(path, out=print, known=0):
     """
     Estimates against real tests of a file the estimate never reads (same columns as data/motor_tests.csv, plus mass_g).  Every test is
     estimated from what a user would type: the names, KV, propeller size and weight, at the test's full-throttle volts.
+    known: give the estimate this many full-throttle tests of the same motor with other propellers from that file, as a user could type them
+    (motors with fewer tests are left out).
     Returns one dict per test: errors (estimate / test - 1) of thrust and amps at full throttle and of power at 40% of the full thrust,
     and the ESC size from the estimated and from the measured amps.
     """
     from propulsion import ESC_SIZES
     data = model()
     esc = lambda amps: next((s for s in ESC_SIZES if s >= amps - 1e-9), math.inf)                   # noqa: E731
-    got, known, no = [], 0, []
+    got, seen, no, mine = [], 0, [], {}
     for t in load_tests(path):
+        mine.setdefault((t.mkey, t.kv), []).append(t)
+    for t in load_tests(path):
+        others = [u for u in mine[(t.mkey, t.kv)] if u.pkey[2:] != t.pkey[2:]][:known]
+        if len(others) < known:
+            continue
         try:
             mo, pr = Motor(t.motor_name), Prop(f"{t.prop_name} {t.d:g}x{t.p:g}x{t.blades:g}" + (" 3D" if t.kind == "3d" else ""))
             if any(u.mkey == mo.key and u.kv == mo.kv and pr.size_of(u) for u in load_tests()):
-                known += 1                          # this pair is in the estimate's own data: not a fair test
+                seen += 1                          # this pair is in the estimate's own data: not a fair test
                 continue
-            e = estimate(mo, pr, float(t.volts[-1]), t.mass_g)
+            told = [Known(f"{u.prop_name} {u.d:g}x{u.p:g}x{u.blades:g}, {u.volts[-1]:g} V, {u.thrust[-1] / GRAM * RHO0 / u.rho:g} g, {u.watts[-1] * RHO0 / u.rho:g} W") for u in others]
+            e = estimate(mo, pr, float(t.volts[-1]), t.mass_g, known=told)
         except ValueError as why:
             no.append(f"{t.motor_name}: {why}")
             continue
@@ -432,9 +491,10 @@ def compare(path, out=print):
         amps, real = r["watts"][-1] / r["volts"][-1], t.watts[-1] / t.volts[-1]
         got.append(dict(test=t, own_motor=e["own_motor"], own_prop=e["own_prop"], thrust=float(r["thrust"][-1] * k / t.thrust[-1] - 1.0),
                         amps=float(amps / real - 1.0), power=power, thrust_g=float(r["thrust"][-1] * k / GRAM), amps_a=float(amps), real_amps=float(real),
-                        esc=esc(amps * data.spare(e["unsure"]["watts"], CONFIDENCE)), esc_real=esc(real)))
+                        esc=esc(amps * data.spare(e["unsure"], CONFIDENCE)), esc_real=esc(real)))
     out(f"{len(got)} tests of {len({(*g['test'].mkey, g['test'].kv) for g in got})} motors, none of them in {os.path.basename(TESTS)}"
-        + (f" ({known} skipped: that motor and propeller are in it)" if known else "") + (f" ({len(no)} without an estimate)" if no else ""))
+        + (f" ({seen} skipped: that motor and propeller are in it)" if seen else "")
+        + (f"; {known} other test{'s' * (known > 1)} of the same motor given" if known else "") + (f" ({len(no)} without an estimate)" if no else ""))
     if not got:
         return got
     out("estimate against test: middle error (+ = estimate too high), half of the tests are closer than, nine of ten are closer than")
@@ -467,16 +527,18 @@ def main(argv=None):
     ap.add_argument("--prop", help="maker, name and size, e.g. 'Gemfan 513D 5.1x3.5x3 3D'")
     ap.add_argument("--volts", type=float, default=22.2, help="rated battery voltage (6S = 22.2, the default; 4S = 14.8)")
     ap.add_argument("--mass", type=float, help="motor weight in grams, for a motor that is not in data/motor_specs.csv")
+    ap.add_argument("--known", action="append", default=[], metavar="TEST", help="a full-throttle test of this motor with any propeller, e.g. 'HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A'; may be given several times")
     ap.add_argument("--save", help="write the table to this CSV file")
     ap.add_argument("--list", metavar="NAME", help="real tests whose motor or propeller name contains NAME")
     ap.add_argument("--check", action="store_true", help="compare estimates with every real test")
     ap.add_argument("--compare", metavar="FILE", nargs="?", const=UNSEEN, help="compare estimates with the tests of another file (default: data/unseen_tests.csv)")
+    ap.add_argument("--tests-known", type=int, default=0, metavar="N", help="with --compare: give the estimate N other tests of the same motor")
     a = ap.parse_args(argv)
     if a.check:
         check()
         return 0
     if a.compare:
-        compare(a.compare)
+        compare(a.compare, known=a.tests_known)
         return 0
     if a.list is not None:
         want = _plain(a.list)
@@ -488,7 +550,7 @@ def main(argv=None):
     if not (a.motor and a.prop):
         ap.error("give --motor and --prop, or --list, or --check")
     try:
-        made = make(a.motor, a.prop, rated_voltage=a.volts, mass=a.mass / 1000 if a.mass else None)
+        made = make(a.motor, a.prop, rated_voltage=a.volts, mass=a.mass / 1000 if a.mass else None, known=a.known)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

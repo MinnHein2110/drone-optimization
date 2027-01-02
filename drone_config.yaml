@@ -274,6 +274,10 @@ propulsion:                 # version 3.4: real parts instead of typed numbers (
                             # python thrust.py --motor "BrotherHobby LPD 2306.5 2000KV" --prop "Gemfan 513D 5.1x3.5x3 3D"
   motor:                    # for thrust_table: auto: maker, model and KV, e.g. "T-Motor V2306 V3 1950KV".  A motor that
                             # is not in data/motor_specs.csv works too, from its KV and motor.mass
+  known_tests: []           # version 3.12, for thrust_table: auto: full-throttle tests of THIS motor with any propeller, from a shop
+                            # page or your thrust stand: propeller, volts, thrust, amps (or W), rpm if you have it.  They correct
+                            # the estimate; one helps a lot, one with your own propeller the most:
+                            # ["HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A", "Gemfan 51466 5.1x4.66x3, 23.5 V, 1850 g, 47 A"]
   motor_file:               # a QPROP motor file, or the numbers below (from the motor's listing / data sheet)
   motor_kv:                 # rpm per volt
   motor_resistance:         # ohm, winding resistance (empty = estimated from motor_max_current; the data sheet

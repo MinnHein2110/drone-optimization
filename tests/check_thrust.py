@@ -1,5 +1,5 @@
 """
-Checks of the thrust table from part names (thrust.py) and the ESC size, version 3.11: the data file against physics, names, a real
+Checks of the thrust table from part names (thrust.py) and the ESC size, version 3.12: the data file against physics, names, a real
 test given back unchanged, the estimate against every real test it was not allowed to see, 3D propellers against the published numbers for
 the Gemfan 513D, the ESC size against Ohm's law and against unseen amps, and opt.py's config with thrust_table: auto.
 """
@@ -83,13 +83,13 @@ check("the kept result belongs to the data files", json.load(open(th.LEARNED))["
 few = [t for t in tests if 4.5 < t.d <= 5.5][::12]                                     # learns again from a few tests: the whole way, in seconds
 small_model = tm.Model(few, th.load_specs())
 again = tm.Model(few, th.load_specs(), small_model.to_keep())
-pair = (("tmotor", "v2306v3"), 1950, th.Prop("5x4.3x3"), None, 23.4, 33.0, 0.06, 1.2)
+pair = (("tmotor", "v2306v3"), 1950, [(th.Prop("5x4.3x3"), None, 23.4, None)], 33.0, 0.06, 1.2)
 one, two = small_model.full_throttle(*pair), again.full_throttle(*pair)
 check("learning works from other data, and the kept numbers give the same model", 8 < one["thrust"][0] < 25 and all(abs(one[k][0] / two[k][0] - 1) < 1e-9 for k in tm.TARGETS),
       f"{len(few)} tests, {one['thrust'][0]:.1f} N; all {len(kept.tests)} tests: {kept.full_throttle(*pair)['thrust'][0]:.1f} N")
 check("a motor with related tests is more certain than without", all(np.nanmedian(kept.hidden(k)[1]) > 1.2 * np.nanmedian(kept.hidden_one(k)[1]) for k in tm.TARGETS))
-odd = kept.full_throttle(None, 6000, th.Prop("2x1.5x4"), None, 7.4, 6.0, 0.25, 0.5)
-check("a pair unlike any test is called less certain", odd["watts"][1] > kept.full_throttle(*pair)["watts"][1], f"{odd['watts'][1]:.2f} against {kept.full_throttle(*pair)['watts'][1]:.2f}")
+odd, usual = kept.full_throttle(None, 6000, [(th.Prop("2x1.5x4"), None, 7.4, None)], 6.0, 0.25, 0.5)["watts"][1], kept.full_throttle(*pair)["watts"][1]
+check("a pair unlike any test is called less certain", odd[1] > usual[1] and odd[0] is None and usual[0] < usual[1], f"{odd[1]:.2f} against {usual[1]:.2f}")
 
 # --- the estimate against tests it did not see --------------------------------------------------------------------------------
 with contextlib.redirect_stdout(io.StringIO()):
@@ -125,11 +125,31 @@ check("513D quadcopter: hover watts per motor (PMC12606098, whole drone)", all(1
 rt, rq, _ = th.symmetric_ratio(5.1, 3.5, 3.0, 0.16, 30000)
 check("a symmetric blade gives less thrust and needs less torque", 0.55 < rt < 0.9 and 0.6 < rq < 1.0 and rq > rt, f"{rt:.2f} x, {rq:.2f} x")
 
+# --- known tests of the motor (version 3.12) ----------------------------------------------------------------------------------
+pairs = lambda n: th.compare(th.UNSEEN, out=said.append, known=n)                                                                # noqa: E731
+one_known = pairs(1)
+before = {id(g["test"]): g for g in unseen}
+far = lambda r, k: np.percentile(np.abs([g[k] for g in r if g[k] is not None]) * 100, 90)                                         # noqa: E731
+same = [before[id(g["test"])] for g in one_known]
+check("one known test of the motor helps with other propellers", all(far(one_known, k) < 0.7 * far(same, k) for k in ("thrust", "amps", "power")),
+      ", ".join(f"{k} nine of ten within {far(one_known, k):.0f}% instead of {far(same, k):.0f}%" for k in ("thrust", "amps", "power")) + f", {len(one_known)} tests")
+short = np.mean([g["esc"] < g["real_amps"] for g in one_known])
+check("and the ESC is still big enough", short <= 0.03, f"too small in {100 * short:.1f}%")
+typed = "Gemfan 513D 5.1x3.5x3 3D, 23.5 V, 1250 g, 42 A"
+fit = th.estimate(m, p, 23.5, known=[th.Known(typed)])
+check("a known test of the pair itself is given back, also of a 3D propeller", abs(fit["rows"]["thrust"][-1] / th.GRAM / 1250 - 1) < 0.03 and abs(fit["rows"]["watts"][-1] / 23.5 / 42 - 1) < 0.04,
+      f"{fit['rows']['thrust'][-1] / th.GRAM:.0f} g, {fit['rows']['watts'][-1] / 23.5:.1f} A")
+check("a known test that is in the data already changes nothing", np.allclose(th.estimate(m, p, 23.4, known=[th.Known("HQ 5.1x4.1x3, 23.7 V, 2048 g, 52.9 A")])["rows"]["watts"], est["watts"]))
+new = th.make("Nobody X1 2000KV", "HQ 5x4.3x3", rated_voltage=22.2, mass=0.033, known=["HQ 5x4x3, 23.4 V, 1.3 kg, 800 W"])
+check("it works for a motor nobody tested", "corrected with your test" in new["text"])
+check("a known test without volts, or with impossible numbers, is refused", refused(lambda: th.Known("HQ 5x4x3, 1300 g"), "volts") and refused(lambda: th.Known("HQ 5x4x3, 23 V, 2500 g, 20 A"), "check the numbers")
+      and refused(lambda: th.Known("HQ 5x4x3, 23 V, many g"), "not understood"))
+
 # --- ESC --------------------------------------------------------------------------------------------------------------------
 e = pr.esc_size(unit, 25.2, 1.225, real["esc_margin"])
 margins = [real["esc_margin"], mine["esc_margin"], kept.spare_any(th.CONFIDENCE)]
-check("ESC: the less is known, the more to spare", 1.0 < margins[0] < margins[1] < margins[2] < 2.0, "tested pair {:.2f} x, 513D estimate {:.2f} x, unknown {:.2f} x".format(*margins))
-check("ESC: a higher confidence asks for more", kept.spare(0.12, 90) < kept.spare(0.12, 98) < kept.spare(0.12, 99.5))
+check("ESC: a tested pair needs less to spare", 1.0 < margins[0] < min(margins[1:]) and max(margins) < 2.0, "tested pair {:.2f} x, 513D estimate {:.2f} x, unknown {:.2f} x".format(*margins))
+check("ESC: a higher confidence asks for more", kept.spare(mine["unsure"], 90) < kept.spare(mine["unsure"], 98) < kept.spare(mine["unsure"], 99.5))
 check("ESC: full-throttle amps x the margin, rounded up", e["size"] in pr.ESC_SIZES and e["margin"] * e["amps"] <= e["size"] < e["margin"] * e["amps"] + 20, f"{e['amps']:.1f} A -> {e['size']} A")
 op = unit.at(1.0, 25.2, 1.225)
 check("ESC: amps follow Ohm's law", abs(e["amps"] - (25.2 - op.rpm / motor.kv_rpm_per_v) / real["R"]) < 0.02 * e["amps"])
@@ -139,13 +159,13 @@ check("ESC: a typed one still limits the thrust and is called too small", small.
 
 # --- opt.py ------------------------------------------------------------------------------------------------------------------
 cfg = dict(rotors=dict(count=8), propeller=dict(mass=0.0044), motor=dict(max_thrust_reverse=1), hub=dict(mass=0.5),
-           propulsion=dict(thrust_table="auto", motor="BrotherHobby LPD 2306.5 2000KV", prop="Gemfan 513D 5.1x3.5x3 3D", esc_max_current="auto"),
+           propulsion=dict(thrust_table="auto", motor="BrotherHobby LPD 2306.5 2000KV", prop="Gemfan 513D 5.1x3.5x3 3D", esc_max_current="auto", known_tests=["HQ 5x4.3x3, 23.7 V, 1700 g, 44 A"]),
            battery=dict(pack="6S 5000mAh 100C 750g"))
 path = os.path.join(TMP, "auto.yaml")
 with open(path, "w") as fh:
     yaml.safe_dump(cfg, fh)
 code = ("import json,opt,yaml; t=opt.ROTOR_TYPES['base']; opt.print_rotor_table(8); yaml.safe_dump(opt.CFG, open(r'%s','w')); "
-        "print('@'+json.dumps([t['T_fwd'],t['T_rev'],t['D_prop'],t['m_motor'],opt.CFG['propeller']['pitch'],opt.CFG['power']['reverse_power_factor'],t['derived']['esc']['size']]))")
+        "print('@'+json.dumps([t['T_fwd'],t['T_rev'],t['D_prop'],t['m_motor'],opt.CFG['propeller']['pitch'],opt.CFG['power']['reverse_power_factor'],t['derived']['esc']['size'],opt.CFG['propulsion']['thrust_table']['text']]))")
 
 
 def run(config, saved):
@@ -159,7 +179,7 @@ check("opt.py loads thrust_table: auto", got is not None, "" if got else text[-4
 if got:
     check("prop size, pitch and motor weight are filled in", abs(got[2] - 0.12954) < 1e-6 and abs(got[4] - 0.0889) < 1e-6 and abs(got[3] - 0.034) < 1e-9)
     check("a 3D propeller pushes equally both ways", got[0] == got[1] and got[5] == 1.0)
-    check("the report shows the ESC and the estimate", "ESC: " in text and "ESTIMATE, not a measurement" in text, f"{got[6]} A")
+    check("the report shows the ESC and the estimate", "ESC: " in text and "ESTIMATE, not a measurement" in text and "corrected with your test" in got[7], f"{got[6]} A")
     again, text2 = run(os.path.join(TMP, "used.yaml"), os.path.join(TMP, "used2.yaml"))
     check("the saved config gives the same numbers", again == got, "" if again else text2[-400:])
 cfg["propeller"]["diameter"] = 0.2
