@@ -15,6 +15,9 @@ propulsion:
 - **Otherwise `thrust.py` estimates the table** from those tests and says ESTIMATE in every report. Each real test was estimated without itself to see how far
   off this is: with other tests of the same motor, half are within 5% in thrust and power and nine of ten within 16%; for a motor that was never
   tested 8% and 6%, nine of ten within 22%.
+- **Tested on data it has never seen**: `python thrust.py --compare` estimates 629 maker tests of 226 motors in `data/unseen_tests.csv` (FPV-DB, CC BY 4.0),
+  which no estimate reads. Half are within 12% in full-throttle thrust, nine of ten within 38% (5 inch: 9% and 26%); an independent bench with 24 other
+  motors gives 9% and 23%, and 4% and 11% in power. That is worse than the hidden-test numbers above, so the reports now state 10% / 35% for a new motor.
 - **3D propellers**: no thrust test of one was found anywhere. PyThrust calculates how a symmetric blade differs from a normal one (0.71 x the thrust, 0.74 x the
   torque for the 513D). The only published numbers fit: 12.6 N maximum with this motor (estimate 12.5 N). A quadcopter with these propellers used 13 to 21% more
   power in hover than estimated, electronics included, so expect somewhat shorter flights.

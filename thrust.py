@@ -10,6 +10,7 @@ Thrust table of a motor and a propeller from the names printed on them (version 
     python thrust.py ... --save my_table.csv       write the table as a file for propulsion.thrust_table
     python thrust.py --list "T-Motor V2306"        the real tests in the data file
     python thrust.py --check                       how far the estimate is from the real tests (takes a minute)
+    python thrust.py --compare [my_tests.csv]      the same with tests that are not in the data file (default data/unseen_tests.csv)
 
 1. A REAL TEST of this motor, KV and propeller in data/motor_tests.csv (585 tests, 1 Jan 2027) is used as it is.
 2. Otherwise the table is an ESTIMATE, and says so everywhere:
@@ -50,6 +51,7 @@ if HERE not in sys.path:
 
 TESTS = os.path.join(HERE, "data", "motor_tests.csv")
 SPECS = os.path.join(HERE, "data", "motor_specs.csv")
+UNSEEN = os.path.join(HERE, "data", "unseen_tests.csv")      # only for --compare: nothing of it goes into an estimate
 INCH, GRAM, RHO0 = 0.0254, 9.80665e-3, 1.225
 VOLTS_PER_RATED = 23.4 / 22.2       # makers test a 6S motor at 24-25 V light, 22-24 V at full throttle; rated 22.2 V
 SPEEDS = (0.35, 0.5, 0.62, 0.74, 0.87, 1.0)        # rows of an estimated table, as shares of the full-throttle rpm
@@ -59,8 +61,9 @@ NORMAL = dict(cl0=0.45, cl_alpha_per_rad=5.5, cl_min=-0.6, cl_max=1.25, cd0=0.02
               cl_at_cd0=0.4, reynolds_ref=1e5, reynolds_exp=-0.4)
 SYMMETRIC = dict(NORMAL, cl0=0.0, cl_min=-0.9, cl_max=0.9, cl_at_cd0=0.0, cd0=0.024)
 # python thrust.py --check (1 Jan 2027, all sizes).  In %: half of the real tests are closer than this in full-throttle thrust, in
-# power at the same thrust; nine of ten closer than this in thrust, in power
-TYPICAL_ERROR = {"motor": (5, 5, 16, 15), "new motor": (8, 6, 22, 18)}
+# power at the same thrust; nine of ten closer than this in thrust, in power.  "new motor" is from --compare instead (880 tests the
+# estimate never saw, 2 Jan 2027): hiding tests inside the own file gives only 8, 6, 22, 18, because its tests resemble each other.
+TYPICAL_ERROR = {"motor": (5, 5, 16, 15), "new motor": (10, 9, 35, 47)}
 
 
 def _num(x):
@@ -97,6 +100,7 @@ class Test:
         self.watts = np.array([_num(x["power_w"]) or _num(x["voltage_v"]) * _num(x["current_a"]) for x in rows])
         self.thrust = np.array([_num(x["thrust_g"]) for x in rows]) * GRAM
         self.rpm = np.array([_num(x["rpm"]) or np.nan for x in rows])
+        self.mass_g = _num(r.get("mass_g"))          # only in files of --compare
         self.mkey, self.pkey = (_plain(self.maker), _plain(self.motor)), (_plain(self.prop_maker), _plain(self.prop), self.d, self.p, self.blades)
 
     @property
@@ -532,6 +536,63 @@ def check(out=print):
     return result
 
 
+def compare(path, out=print):
+    """
+    Estimates against real tests of a file the estimate never reads (same columns as data/motor_tests.csv, plus mass_g).  Every test is
+    estimated from what a user would type: the names, KV, propeller size and weight, at the test's full-throttle volts.
+    Returns one dict per test: errors (estimate / test - 1) of thrust and amps at full throttle and of power at 40% of the full thrust,
+    and the ESC size from the estimated and from the measured amps.
+    """
+    from propulsion import ESC_MARGIN, ESC_SIZES
+    esc = lambda amps: next((s for s in ESC_SIZES if s >= ESC_MARGIN * amps - 1e-9), math.inf)      # noqa: E731
+    got, known, no = [], 0, []
+    for t in load_tests(path):
+        try:
+            mo, pr = Motor(t.motor_name), Prop(f"{t.prop_name} {t.d:g}x{t.p:g}x{t.blades:g}" + (" 3D" if t.kind == "3d" else ""))
+            if any(u.mkey == mo.key and u.kv == mo.kv and pr.size_of(u) for u in load_tests()):
+                known += 1                          # this pair is in the estimate's own data: not a fair test
+                continue
+            e = estimate(mo, pr, float(t.volts[-1]), t.mass_g)
+        except ValueError as why:
+            no.append(f"{t.motor_name}: {why}")
+            continue
+        r, k, goal = e["rows"], t.rho / RHO0, 0.4 * t.thrust[-1]
+        power = None
+        if t.thrust[0] <= goal:
+            at = lambda x, y: np.exp(np.interp(math.log(goal), np.log(x), np.log(y)))               # noqa: E731
+            power = float(at(r["thrust"], r["watts"]) / at(t.thrust, t.watts) - 1.0)
+        amps, real = r["watts"][-1] / r["volts"][-1], t.watts[-1] / t.volts[-1]
+        got.append(dict(test=t, own_motor=e["own_motor"], own_prop=e["own_prop"], thrust=float(r["thrust"][-1] * k / t.thrust[-1] - 1.0),
+                        amps=float(amps / real - 1.0), power=power, thrust_g=float(r["thrust"][-1] * k / GRAM), amps_a=float(amps), real_amps=float(real),
+                        esc=esc(amps), esc_real=esc(real)))
+    out(f"{len(got)} tests of {len({(*g['test'].mkey, g['test'].kv) for g in got})} motors, none of them in {os.path.basename(TESTS)}"
+        + (f" ({known} skipped: that motor and propeller are in it)" if known else "") + (f" ({len(no)} without an estimate)" if no else ""))
+    if not got:
+        return got
+    out("estimate against test: middle error (+ = estimate too high), half of the tests are closer than, nine of ten are closer than")
+    out(f"{'':30s}{'tests':>6s}  {'full thrust':>18s}  {'full amps':>18s}  {'power at 40%':>18s}   ESC too small / same size")
+
+    def line(label, sel):
+        if not sel:
+            return
+        text = f"{label[:29]:30s}{len(sel):6d}"
+        for key in ("thrust", "amps", "power"):
+            v = 100 * np.array([g[key] for g in sel if g[key] is not None])
+            text += f"  {np.median(v):+4.0f}% {np.median(abs(v)):4.0f}% {np.percentile(abs(v), 90):5.0f}%" if len(v) else f"  {'-':>18s}"
+        out(text + f"   {100 * np.mean([g['esc'] < g['real_amps'] for g in sel]):5.1f}% / {100 * np.mean([g['esc'] == g['esc_real'] for g in sel]):.0f}%")
+
+    line("all", got)
+    line("motor in the data file", [g for g in got if g["own_motor"]])
+    line("new motor", [g for g in got if not g["own_motor"]])
+    line("new motor and propeller", [g for g in got if not g["own_motor"] and not g["own_prop"]])
+    line("3D propellers", [g for g in got if g["test"].kind == "3d"])
+    for lo, hi in ((0, 4.5), (4.5, 5.5), (5.5, 7.6), (7.6, 99)):
+        line(f"{lo:g} to {hi:g} inch" if 0 < lo and hi < 99 else f"under {hi:g} inch" if not lo else f"over {lo:g} inch", [g for g in got if lo < g["test"].d <= hi])
+    for maker in sorted({g["test"].maker for g in got}):
+        line(maker, [g for g in got if g["test"].maker == maker])
+    return got
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Thrust table of a motor and a propeller: a real test, or an estimate from real tests.")
     ap.add_argument("--motor", help="maker, model and KV, e.g. 'BrotherHobby LPD 2306.5 2000KV'")
@@ -541,9 +602,13 @@ def main(argv=None):
     ap.add_argument("--save", help="write the table to this CSV file")
     ap.add_argument("--list", metavar="NAME", help="real tests whose motor or propeller name contains NAME")
     ap.add_argument("--check", action="store_true", help="compare estimates with every real test")
+    ap.add_argument("--compare", metavar="FILE", nargs="?", const=UNSEEN, help="compare estimates with the tests of another file (default: data/unseen_tests.csv)")
     a = ap.parse_args(argv)
     if a.check:
         check()
+        return 0
+    if a.compare:
+        compare(a.compare)
         return 0
     if a.list is not None:
         want = _plain(a.list)

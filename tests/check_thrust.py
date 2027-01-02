@@ -85,6 +85,18 @@ for mode, (t50, p50, t90, p90) in th.TYPICAL_ERROR.items():
     check(f"errors on {len(a)} hidden tests are what the report says ({mode})", all(g <= w + 1.5 for g, w in zip(got, (t50, p50, t90, p90))),
           "thrust / power, half within {:.0f} / {:.0f}%, nine of ten within {:.0f} / {:.0f}%".format(*got))
 
+# --- tests that are in no data file of the estimate ---------------------------------------------------------------------------
+said = []
+unseen = th.compare(th.UNSEEN, out=said.append)
+own = {(t.mkey, t.kv, t.d, t.p, t.blades) for t in tests}
+check("unseen tests: none is in motor_tests.csv", len(unseen) > 600 and not any((g["test"].mkey, g["test"].kv, g["test"].d, g["test"].p, g["test"].blades) in own for g in unseen),
+      f"{len(unseen)} tests")
+five = np.abs([g["thrust"] for g in unseen if 4.5 < g["test"].d <= 5.5]) * 100
+check("unseen tests: 5 inch thrust errors are what the README says", np.median(five) < 10 and np.percentile(five, 90) < 27.5, f"half within {np.median(five):.0f}%, nine of ten within {np.percentile(five, 90):.0f}%")
+check("unseen tests: the table is printed", any(s.startswith("all") for s in said) and any(s.startswith("new motor") for s in said))
+g = unseen[0]
+check("unseen tests: an error is estimate / test - 1", abs(g["thrust_g"] * th.GRAM / g["test"].thrust[-1] - 1 - g["thrust"]) < 1e-9)
+
 # --- 3D propellers: nothing in thrust.py was fitted to these ------------------------------------------------------------------
 mine = th.make("BrotherHobby LPD 2306.5 2000KV", "Gemfan 513D 5.1x3.5x3 3D", rated_voltage=22.2)
 est = th.estimate(m, p, 23.4)["rows"]

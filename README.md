@@ -29,6 +29,7 @@ python parts.py --config examples/pythrust_hex13.yaml --catalog examples/parts_c
 python autosize.py --config examples/auto_battery_5inch.yaml   # battery and hub from the motor data, no search
 python thrust.py --motor "BrotherHobby LPD 2306.5 2000KV" --prop "Gemfan 513D 5.1x3.5x3 3D"   # thrust table from the names
 python thrust.py --list "V2306"                      # the real tests in the data file
+python thrust.py --compare                           # how good the estimate is on tests it has never seen
 python lookup.py "APC 13x6.5E"                       # which data a propeller name finds, and how the sources compare
 python tests/run_checks.py                           # all checks (about 5 minutes on 4 cores)
 python tests/run_checks.py --same v3_7/opt.py        # also compare with an earlier version (3.3 to 3.7)
@@ -109,7 +110,15 @@ How far off it is, measured by hiding each real test and estimating it (`python 
 |---|---|---|
 | This motor was tested with another propeller | half within 5%, nine of ten within 16% | 5%, 15% |
 | This motor was never tested | 8%, 22% | 6%, 18% |
+| **Same, 629 maker tests the estimate has never seen** (`data/unseen_tests.csv`) | 12%, 38% | 14%, 57% |
+| of these, 4.5 to 5.5 inch propellers (374) | 9%, 26% | 16%, 57% |
+| Same, 251 unseen tests of an independent bench (24 motors, mostly 5 inch) | 9%, 23% | 4%, 11% |
 | 3D propeller | one published value: 12.6 N, estimate 12.5 N | a quadcopter used 13 to 21% more in hover, electronics included |
+
+`python thrust.py --compare` repeats the unseen part, also split by size and maker, and compares your own tests with `--compare my_tests.csv`. Weak spots: small
+motors with propellers under 4.5 inch (22%, 62%) and motors pushed hard by a big propeller or a high KV, where the estimate is too high. The ESC size was smaller
+than the amps really drawn in 7% of the unseen tests (5 inch on 6S with a 28 to 40 g motor: 1%); taking 1.5 x the amps instead of 1.2 x leaves 1.4%. None of
+these tests is of a 3D propeller. The independent bench's numbers are not in this repository (no reuse licence).
 
 Your own thrust-stand numbers are better than any of this: put them in a CSV and give its name as `thrust_table`, or add rows to `data/motor_tests.csv`.
 A normal propeller spun backwards is a different matter: two measured ones (`data/reverse_tests.csv`) gave 0.4 and 0.6 x their forward thrust for the same

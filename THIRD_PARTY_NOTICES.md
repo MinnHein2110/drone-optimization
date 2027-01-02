@@ -46,6 +46,12 @@ copied. The measurements belong to those who made them; credit them if you publi
   Axisflying and GEPRC from manuals and listings at rotorama.com, thingbits.in and rcdrone.top.
 - Reverse thrust: figures in arXiv 2605.24301 and arXiv 2103.16632.
 
+## Unseen tests (`data/unseen_tests.csv`)
+
+From "FPV-DB: open dataset of FPV drone component specifications", https://fpv-db.com, https://github.com/fpvdb/fpv-db-data, DOI 10.5281/zenodo.23613812,
+export of 1 Jan 2027, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: only motor tests, other columns, propeller sizes decoded from
+their names, some motor names spelled as in `data/motor_tests.csv`, and repeated, incomplete or impossible tests left out.
+
 ## Published measurements behind `wash.py` (numbers only, no data files or code copied)
 
 - Shape of the thrust loss in moving air: fitted to 1140 runs with airspeed from the UIUC Propeller Data Site (above).
