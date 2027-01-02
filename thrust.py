@@ -1,5 +1,5 @@
 """
-Thrust table of a motor and a propeller from the names printed on them (version 3.10).
+Thrust table of a motor and a propeller from the names printed on them (version 3.10, learned estimate since 3.11).
 
     propulsion:
       thrust_table: auto
@@ -9,32 +9,22 @@ Thrust table of a motor and a propeller from the names printed on them (version 
     python thrust.py --motor "BrotherHobby LPD 2306.5 2000KV" --prop "Gemfan 513D 5.1x3.5x3 3D"
     python thrust.py ... --save my_table.csv       write the table as a file for propulsion.thrust_table
     python thrust.py --list "T-Motor V2306"        the real tests in the data file
-    python thrust.py --check                       how far the estimate is from the real tests (takes a minute)
+    python thrust.py --check                       how far the estimate is from the real tests, each one hidden first
     python thrust.py --compare [my_tests.csv]      the same with tests that are not in the data file (default data/unseen_tests.csv)
 
-1. A REAL TEST of this motor, KV and propeller in data/motor_tests.csv (585 tests, 1 Jan 2027) is used as it is.
-2. Otherwise the table is an ESTIMATE, and says so everywhere:
-
-   motor      resistance and no-load current: typed > printed (data/motor_specs.csv) > trend of all printed values with KV and
-              weight.  Speed under load is below KV x volts: the share comes from this motor's own tests with other propellers
-              (one full-throttle point is enough), else the same maker's, else all.
-   propeller  thrust and torque coefficient: this propeller's tests on other motors, else a trend over all tested propellers
-              (diameter, pitch, blades), moved toward the tested propellers that are most alike.
-   3D         the data file has no test of a 3D propeller, nobody seems to have published one.  PyThrust calculates a typical
-              blade of this size twice, with a normal (curved) and with a symmetric section, and the ratio of the two is
-              applied to the normal propeller's coefficients.  The blade's width is set so that the normal one gives the
-              thrust coefficient of step "propeller"; the sections are assumptions (NORMAL, SYMMETRIC below).  Nothing was tuned to
-              3D propellers.  The two published facts for the Gemfan 513D agree: 12.6 N maximum with this motor (arXiv 2209.10024,
-              voltage not given; estimate 12.5 N at 23.4 V), and 88 / 121 W per motor in hover at 2.6 / 3.1 N on a quadcopter
-              with T-Motor F60 Pro motors (PMC12606098, whole drone; estimate 78 / 100 W for the motors alone).
-
-   Then, per rpm: thrust = CT rho n^2 D^4, torque = CP rho n^2 D^5 / (2 pi), current = no-load + torque x KV, and the full-throttle
-   rpm is where volts = rpm / KV under load + R x amps.
-
-The torque coefficients are worked out from electrical power with the same motor formulas that use them afterwards, so errors of the
-resistance trend largely cancel.  They also hold the losses that those formulas do not know (ESC, iron).
+1. A REAL TEST of this motor, KV and propeller in data/motor_tests.csv (1032 tests, 2 Jan 2027) is used as it is.
+2. Otherwise the table is an ESTIMATE, and says so everywhere.  thrust_model.py: the physics of a motor and a propeller, plus a correction
+   learned from all real tests.  Thrust, watts and rpm at full throttle and watts at 40% thrust come from there, each with how uncertain
+   it is; thrust ~ rpm^(2 + a) and torque = a part that grows with rpm^2 + a part that does not join the two points.
+3. 3D propellers: the data file has no test of one, nobody seems to have published one.  PyThrust calculates a typical blade of this size
+   twice, with a normal (curved) and with a symmetric section, and the ratio of the two is applied to the normal propeller's
+   coefficients.  The blade's width is set so that the normal one gives the thrust coefficient of step 2; the sections are assumptions
+   (NORMAL, SYMMETRIC below).  Nothing was tuned to 3D propellers; tests/check_thrust.py compares with the published facts for the
+   Gemfan 513D: 12.6 N maximum with this motor (arXiv 2209.10024, voltage not given), and 88 / 121 W per motor in hover at 2.6 / 3.1 N
+   on a quadcopter with T-Motor F60 Pro motors (PMC12606098, whole drone).
 """
 import argparse
+import copy
 import csv
 import functools
 import math
@@ -49,21 +39,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import thrust_model                                       # noqa: E402
+from thrust_model import PART, balance, part_watts         # noqa: E402
+
 TESTS = os.path.join(HERE, "data", "motor_tests.csv")
 SPECS = os.path.join(HERE, "data", "motor_specs.csv")
+LEARNED = os.path.join(HERE, "data", "thrust_model.json")     # what thrust_model.py learned from the two files above
 UNSEEN = os.path.join(HERE, "data", "unseen_tests.csv")      # only for --compare: nothing of it goes into an estimate
 INCH, GRAM, RHO0 = 0.0254, 9.80665e-3, 1.225
-VOLTS_PER_RATED = 23.4 / 22.2       # makers test a 6S motor at 24-25 V light, 22-24 V at full throttle; rated 22.2 V
 SPEEDS = (0.35, 0.5, 0.62, 0.74, 0.87, 1.0)        # rows of an estimated table, as shares of the full-throttle rpm
 SAME_SIZE = 0.06                    # inches
 # section data (QPROP form) at Reynolds 100000, typical of thin plastic blades; only the RATIO of the two is used
 NORMAL = dict(cl0=0.45, cl_alpha_per_rad=5.5, cl_min=-0.6, cl_max=1.25, cd0=0.022, cd2_upper=0.02, cd2_lower=0.02,
               cl_at_cd0=0.4, reynolds_ref=1e5, reynolds_exp=-0.4)
 SYMMETRIC = dict(NORMAL, cl0=0.0, cl_min=-0.9, cl_max=0.9, cl_at_cd0=0.0, cd0=0.024)
-# python thrust.py --check (1 Jan 2027, all sizes).  In %: half of the real tests are closer than this in full-throttle thrust, in
-# power at the same thrust; nine of ten closer than this in thrust, in power.  "new motor" is from --compare instead (880 tests the
-# estimate never saw, 2 Jan 2027): hiding tests inside the own file gives only 8, 6, 22, 18, because its tests resemble each other.
-TYPICAL_ERROR = {"motor": (5, 5, 16, 15), "new motor": (10, 9, 35, 47)}
+CONFIDENCE = 98.0                   # the ESC is big enough in this many % of the cases (propulsion.esc_confidence)
 
 
 def _num(x):
@@ -174,6 +164,9 @@ class Motor:
         if hits and (hits[0][0] or len({h[2] for h in hits if h[1] == hits[0][1]}) == 1):      # a model name of two makers needs the maker
             self.key = hits[0][2:]
 
+        makers = {t.maker for t in load_tests()}
+        self.maker = self.key[0] if self.key else next((m for m in sorted(makers, key=len, reverse=True) if _plain(self.text).startswith(_plain(m))), None)
+
     def __str__(self):
         return self.text or f"{self.kv:g}KV motor"
 
@@ -217,128 +210,15 @@ class Prop:
 
 
 # -----------------------------------------------------------------------------
-# Trends of the data
+# What was learned from the tests
 # -----------------------------------------------------------------------------
-class Trends:
-    """Everything an estimate takes from the data files.  leave_out(test) -> True hides tests (for the check)."""
-
-    def __init__(self, tests, specs):
-        self.specs = specs
-        known = [(k[2], s) for k, s in specs.items() if k[2] and s["mass_g"]]
-        fit = lambda key: np.linalg.lstsq(                                                       # noqa: E731
-            np.array([[1.0, math.log(kv), math.log(s["mass_g"])] for kv, s in known if s[key]]),
-            np.log([s[key] for kv, s in known if s[key]]), rcond=None)[0]
-        self.r_fit, self.i_fit = fit("resistance_mohm"), fit("idle_current_a")
-        self.points = [q for q in (self._point(t) for t in tests) if q]
-        self.kv_all = float(np.median([q["slip"] for q in self.points]))
-        by_prop = {}
-        for q in self.points:
-            by_prop.setdefault((q["t"].pkey, q["t"].kind), []).append(q)
-        self.props = [dict(x=self._x(v[0]["t"].d, v[0]["t"].p, v[0]["t"].blades), kind=k[1], n=len(v), t=v[0]["t"],
-                           y=np.median([[math.log(q["ct"]), math.log(q["cp"])] for q in v], axis=0)) for k, v in by_prop.items()]
-        normal = [q for q in self.props if q["kind"] == "normal"]
-        A, Y = np.array([self._features(q["x"]) for q in normal]), np.array([q["y"] for q in normal])
-        W = np.sqrt(np.minimum([q["n"] for q in normal], 4.0))[:, None]
-        self.beta = np.linalg.lstsq(A * W, Y * W, rcond=None)[0]
-        self.normal, self.left = normal, Y - A @ self.beta
-
-    @staticmethod
-    def _x(d, p, blades):
-        return np.array([math.log(d / 5.0), math.log(p / d), math.log(blades / 3.0)])
-
-    @staticmethod
-    def _features(x):
-        return np.array([1.0, x[0], x[1], x[2]])
-
-    def constants(self, kv, mass_g, spec=None, r=None, i0=None):
-        """(R [ohm], no-load current [A], where from)"""
-        spec, src = spec or {}, []
-        x = None if not mass_g else np.array([1.0, math.log(kv), math.log(mass_g)])
-        for key, typed, beta, scale, label in (("resistance_mohm", r, self.r_fit, 1e-3, "resistance"),
-                                               ("idle_current_a", i0, self.i_fit, 1.0, "no-load current")):
-            if typed is not None:
-                src.append((float(typed), f"{label} typed"))
-            elif spec.get(key):
-                src.append((spec[key] * scale, f"{label} printed by the maker"))
-            elif x is not None:
-                src.append((float(np.exp(beta @ x)) * scale, f"{label} from the trend of printed values with KV and weight"))
-            else:
-                raise ValueError("the motor is not in data/motor_specs.csv: its weight (motor.mass) is needed to estimate the " + label)
-        return src[0][0], src[1][0], [s for _, s in src]
-
-    def _point(self, t):
-        """Coefficients and speed under load of one test."""
-        spec = self.specs.get((*t.mkey, t.kv), {})
-        if not spec.get("mass_g") or not np.isfinite(t.rpm[-1]):
-            return None
-        R, i0, _ = self.constants(t.kv, spec["mass_g"], spec)
-        kv = t.rpm[-1] / (t.volts[-1] - R * t.watts[-1] / t.volts[-1])
-        if not 0.5 < kv / t.kv < 1.1:
-            return None
-        use = np.isfinite(t.rpm) & (t.thrust > 0.1 * t.thrust[-1])
-        n, e = t.rpm[use] / 60.0, t.rpm[use] / kv
-        amps = (np.sqrt(e * e + 4.0 * R * t.watts[use]) - e) / (2.0 * R)
-        q = (amps - i0) * 30.0 / (math.pi * kv)
-        d = t.d * INCH
-        if not np.all(q > 0.0):
-            return None
-        # coefficients at full throttle and how they change with rpm, from the rows above 10% thrust: CT ~ rpm^a, and torque = a
-        # part that does not depend on speed (a share b of the full-throttle torque) + a part ~ rpm^2
-        ct, cp = t.thrust[use] / (t.rho * n ** 2 * d ** 4), 2.0 * math.pi * q / (t.rho * n ** 2 * d ** 5)
-        top, slope = (float(ct[-1]), float(cp[-1])), None
-        if len(n) >= 4:
-            a, c = np.polyfit(np.log(n / n[-1]), np.log(ct), 1)
-            fixed, square = np.polyfit((n[-1] / n) ** 2, cp, 1)
-            top, slope = (math.exp(c), float(fixed + square)), (float(a), float(fixed / (fixed + square)))
-        return dict(t=t, slip=kv / t.kv, ct=top[0], cp=top[1], slope=slope)
-
-    def slip(self, key, kv):
-        """KV under load / printed KV, and where it is from."""
-        own = [q["slip"] for q in self.points if key and q["t"].mkey == key and q["t"].kv == kv]
-        if own:
-            return float(np.median(own)), f"{len(own)} test{'s' if len(own) > 1 else ''} of this motor with other propellers", True
-        other = [q["slip"] for q in self.points if key and q["t"].mkey == key]
-        if other:
-            return float(np.median(other)), "this motor with another KV", True
-        maker = {}
-        for q in self.points:
-            if key and q["t"].mkey[0] == key[0]:
-                maker.setdefault(q["t"].mkey, []).append(q["slip"])
-        if len(maker) >= 3:
-            return float(np.median([np.median(v) for v in maker.values()])), "other motors of this maker", False
-        return self.kv_all, "all tested motors", False
-
-    def slopes(self, d_in, key=None):
-        """
-        How thrust and torque leave the rpm^2 law (a, b of _point): the middle of this motor's own tests, else of all tests with
-        propellers of about this diameter.  CP grows at low rpm mostly because ESC and motor lose more at part throttle.
-        """
-        s = [q["slope"] for q in self.points if q["slope"] and key and q["t"].mkey == key and abs(math.log(q["t"].d / d_in)) < 0.3]
-        s = s or [q["slope"] for q in self.points if q["slope"] and abs(math.log(q["t"].d / d_in)) < 0.3] or [(0.0, 0.0)]
-        return tuple(np.median(s, axis=0))
-
-    def coefficients(self, prop):
-        """(CT, CP) of the NORMAL propeller of this size (or of the real one, when it was tested on another motor)."""
-        own = [q for q in self.points if prop.is_same(q["t"])]
-        if own:
-            makes = sorted({q["t"].motor_name for q in own})
-            return (float(np.median([q["ct"] for q in own])), float(np.median([q["cp"] for q in own])),
-                    f"{len(own)} test{'s' if len(own) > 1 else ''} of this propeller on other motors ({', '.join(makes[:2])}{', ...' if len(makes) > 2 else ''})", True)
-        x = self._x(prop.d, prop.p, prop.blades)
-        y = self._features(x) @ self.beta
-        gap = np.array([(q["x"] - x) / (0.12, 0.12, 0.25) for q in self.normal])
-        w = np.exp(-0.5 * np.sum(gap ** 2, axis=1))
-        y = y + (w[:, None] * self.left).sum(axis=0) / (w.sum() + 1.0)
-        return float(np.exp(y[0])), float(np.exp(y[1])), (f"trend of {len(self.normal)} tested propellers, {int(np.sum(w > 0.3))} of them much alike"), False
+@functools.lru_cache(maxsize=1)
+def _model(stamp):
+    return thrust_model.load(load_tests(), load_specs(), (TESTS, SPECS), LEARNED, say=lambda t: print(t, file=sys.stderr))
 
 
-@functools.lru_cache(maxsize=2)
-def _trends(stamp):
-    return Trends(load_tests(), load_specs())
-
-
-def trends():
-    return _trends((os.path.getmtime(TESTS), os.path.getmtime(SPECS)))
+def model():
+    return _model((os.path.getmtime(TESTS), os.path.getmtime(SPECS)))
 
 
 # -----------------------------------------------------------------------------
@@ -376,49 +256,65 @@ def find_test(motor, prop, volts, tests=None):
     return min(hits, key=lambda t: (abs(t.volts[-1] - volts), -len(t.thrust))) if hits else None
 
 
+def resistance(data, R, kv, volts, amps, rpm):
+    """Resistance under load: what was learned, but never so much that the motor would turn faster than its printed KV allows."""
+    free = (volts - rpm / kv) / amps
+    return max(R, min(data.hot(R), free)) if free > 0 else R
+
+
 def estimate(motor, prop, volts, mass_g=None, r=None, i0=None, data=None):
-    """Estimated rows (V, A, rpm, N, W) and how they were made."""
-    data = data or trends()
+    """Estimated rows (V, A, rpm, N, W), how they were made and how uncertain they are."""
+    data = data or model()
     spec = data.specs.get((*motor.key, motor.kv), {}) if motor.key else {}
-    R, I0, notes = data.constants(motor.kv, spec.get("mass_g") or mass_g, spec, r, i0)
-    slip, slip_from, own_motor = data.slip(motor.key, motor.kv)
-    ct, cp, prop_from, own_prop = data.coefficients(prop)
-    kv = slip * motor.kv
-    d = prop.diameter_m
-
-    def torque(n, cp):
-        return cp * RHO0 * (n / 60.0) ** 2 * d ** 5 / (2.0 * math.pi)
-
-    def amps(n, cp):
-        return I0 + torque(n, cp) * math.pi * kv / 30.0
-
-    def top(cp):
-        return brentq(lambda n: n / kv + R * amps(n, cp) - volts, 1.0, kv * volts)
+    mass_g = spec.get("mass_g") or mass_g
+    if not mass_g:
+        raise ValueError("the motor is not in data/motor_specs.csv: its weight (motor.mass) is needed for an estimate")
+    cold, I0, notes = data.constants(motor.kv, mass_g, spec, r, i0)
+    normal = copy.copy(prop)
+    normal.kind, normal.three_d = "normal", False
+    own_prop = next((t for t in data.tests if normal.is_same(t)), None)
+    own_motor = [t for t in data.tests if motor.key and t.mkey == motor.key]
+    got = data.full_throttle(motor.key or (_plain(motor.maker), None) if motor.maker else motor.key, motor.kv, prop,
+                             (own_prop.pkey[0], *own_prop.pkey[2:]) if own_prop else None, volts, mass_g, cold, I0)
+    (thrust, sd_t), (watts, sd_w), (rpm, _), (part, sd_p) = (got[k] for k in thrust_model.TARGETS)
+    d, amps = prop.diameter_m, watts / volts
+    R = resistance(data, cold, motor.kv, volts, amps, rpm)
+    kv = rpm / (volts - R * amps)
+    ct = thrust / (RHO0 * (rpm / 60.0) ** 2 * d ** 4)
+    cp = 2.0 * math.pi * max(amps - I0, 0.05 * amps) * 30.0 / (math.pi * kv) / (RHO0 * (rpm / 60.0) ** 2 * d ** 5)
+    a = data.thrust_bend
+    b = float(np.clip(data.torque_bend(rpm, amps, part, kv, R, I0, a), *data.bend_range))
 
     ratio = None
-    if prop.three_d and not own_prop:
-        rt, rq, chord = symmetric_ratio(prop.d, prop.p, prop.blades, round(ct, 5), round(top(cp), -2))
+    if prop.three_d:
+        rt, rq, chord = symmetric_ratio(prop.d, prop.p, prop.blades, round(ct, 5), round(rpm, -2))
         ct, cp, ratio = ct * rt, cp * rq, dict(thrust=rt, torque=rq, chord_mm=1000 * chord)
-    full = top(cp)
-    n, share = np.array(SPEEDS) * full, np.array(SPEEDS)
-    a, b = data.slopes(prop.d, motor.key)
-    i = amps(n, cp * (1.0 - b + b / share ** 2))
+        rpm = float(balance(ct, cp, kv, R, I0, volts, d, RHO0)[0])
+    share = np.array(SPEEDS)
+    n = share * rpm
+    i = I0 + cp * (b + (1.0 - b) * share ** 2) * RHO0 * (rpm / 60.0) ** 2 * d ** 5 / (2.0 * math.pi) * math.pi * kv / 30.0
     rows = dict(volts=np.full(len(n), float(volts)), rpm=n, thrust=ct * share ** a * RHO0 * (n / 60.0) ** 2 * d ** 4, watts=(n / kv + R * i) * i)
-    return dict(rows=rows, R=R, I0=I0, ct=ct, cp=cp, slip=slip, ratio=ratio, own_motor=own_motor, own_prop=own_prop,
-                how=[*notes, f"speed under load {100 * slip:.0f}% of KV x volts, from {slip_from}", f"propeller from {prop_from}"])
+    makes = sorted({t.motor_name for t in data.tests if own_prop and t.pkey[0] == own_prop.pkey[0] and t.pkey[2:] == own_prop.pkey[2:]})
+    how = [*notes, f"physics of the motor and propeller, corrected by what {len(data.tests)} real tests show",
+           f"this motor was tested {len(own_motor)} times with other propellers or KV" if own_motor else "this motor was never tested",
+           f"this propeller was tested on {len(makes)} other motors ({', '.join(makes[:2])}{', ...' if len(makes) > 2 else ''})" if own_prop else "this propeller was never tested"]
+    return dict(rows=rows, R=R, I0=I0, ct=ct, cp=cp, ratio=ratio, own_motor=bool(own_motor), own_prop=own_prop is not None, how=how,
+                unsure=dict(thrust=sd_t, watts=sd_w, part=sd_p))
 
 
-def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, i0=None):
+def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, i0=None, confidence=None):
     """
     The table for a motor and a propeller: dict(kind 'measured' or 'estimate', text (CSV with its notes), motor, prop, R, I0, ...).
-    mass in kg; needed only for a motor that data/motor_specs.csv does not have.
+    mass in kg; needed only for a motor that data/motor_specs.csv does not have.  esc_margin: full-throttle amps x this is enough for
+    `confidence` % of such pairs.
     """
     motor, prop = Motor(motor_text, kv), Prop(prop_text)
     if motor.kv is None:
         raise ValueError(f"motor '{motor_text}': write its KV too, e.g. 'BrotherHobby LPD 2306.5 2000KV'")
     if not rated_voltage:
         raise ValueError("propulsion.motor_rated_voltage is needed (6S = 22.2, 4S = 14.8)")
-    volts = VOLTS_PER_RATED * float(rated_voltage)
+    data, confidence = model(), float(confidence or CONFIDENCE)
+    volts = data.volts_per_rated * float(rated_voltage)
     spec = (load_specs().get((*motor.key, motor.kv)) if motor.key else None) or {}
     test, warnings = find_test(motor, prop, volts), []
     if prop.guessed_blades:
@@ -426,18 +322,20 @@ def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, 
     if motor.key is None:
         warnings.append(f"motor '{motor}' is not in the data files: only its KV and weight are used")
     if test is not None:
-        R, I0, how = trends().constants(motor.kv, spec.get("mass_g") or (1000 * mass if mass else None), spec, r, i0)
+        R, I0, how = data.constants(motor.kv, spec.get("mass_g") or (1000 * mass if mass else None), spec, r, i0)
+        if np.isfinite(test.rpm[-1]):
+            R = resistance(data, R, motor.kv, test.volts[-1], test.watts[-1] / test.volts[-1], test.rpm[-1])
         rows = dict(volts=test.volts, rpm=test.rpm, thrust=test.thrust, watts=test.watts)
         keep = np.concatenate(([True], np.diff(np.maximum.accumulate(test.watts)) > 0))
         rows = {k: v[keep] for k, v in rows.items()}
         if abs(test.volts[-1] / volts - 1.0) > 0.25:
             warnings.append(f"the test was made at {test.volts[-1]:.1f} V, the motor is used at about {volts:.1f} V")
-        out = dict(kind="measured", how=how, R=R, I0=I0, source=test.source, ratio=None)
+        out = dict(kind="measured", how=how, R=R, I0=I0, source=test.source, ratio=None, esc_margin=data.spare_tested(confidence))
         head = [f"REAL TEST: {test.motor_name} with {test.prop_name}", f"source: {test.source}"] + ([test.note] if test.note else [])
     else:
         out = estimate(motor, prop, volts, 1000 * mass if mass else None, r, i0)
         rows = out.pop("rows")
-        out.update(kind="estimate", source=None)
+        out.update(kind="estimate", source=None, esc_margin=data.spare(out["unsure"]["watts"], confidence))
         head = [f"ESTIMATE, not a measurement: {motor} with {prop.text}", "No test of this pair is in data/motor_tests.csv. Replace this with your own thrust-stand numbers when you have them."]
         head += out["how"]
         if prop.three_d:
@@ -445,7 +343,7 @@ def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, 
                 head.append(f"3D propeller: {out['ratio']['thrust']:.2f} x the thrust and {out['ratio']['torque']:.2f} x the torque of a normal one at the same rpm "
                             "(blade calculation, the sections are assumed)")
             warnings.append("3D propeller: the data has no thrust test of any 3D propeller, so the blade shape is assumed. "
-                            "A quadcopter with Gemfan 513D propellers used 13 to 21% more power in hover than this estimate (whole drone): expect a shorter flight")
+                            "A quadcopter with Gemfan 513D propellers used 6 to 15% more power in hover than this estimate (whole drone): expect a shorter flight")
         head.append(error_text(out, prop))
     cols, use_rpm = "voltage (V), current (A), rpm, thrust (g), power (W)", bool(np.all(np.isfinite(rows["rpm"])))
     lines = [f"{v:.2f}, {w / v:.2f}, {n:.0f}, {t / GRAM:.1f}, {w:.1f}" if use_rpm else f"{v:.2f}, {w / v:.2f}, {t / GRAM:.1f}, {w:.1f}"
@@ -456,9 +354,9 @@ def make(motor_text, prop_text, kv=None, rated_voltage=None, mass=None, r=None, 
 
 
 def error_text(out, prop):
-    e = TYPICAL_ERROR[("motor" if out["own_motor"] else "new motor")]
-    return (f"expect errors of about {e[0]}% in full-throttle thrust and {e[1]}% in power at the same thrust; one in ten is off by more than "
-            f"{e[2]}% and {e[3]}%" + (" (normal propellers; a 3D one is less certain)" if prop.three_d else ""))
+    near = {k: [100 * model().within(k, out["unsure"][k], q) for q in (50, 90)] for k in ("thrust", "part")}
+    return (f"expect errors of about {near['thrust'][0]:.0f}% in full-throttle thrust and {near['part'][0]:.0f}% in power at {100 * PART:.0f}% thrust; one in ten "
+            f"is off by more than {near['thrust'][1]:.0f}% and {near['part'][1]:.0f}%" + (" (normal propellers; a 3D one is less certain)" if prop.three_d else ""))
 
 
 # -----------------------------------------------------------------------------
@@ -474,13 +372,13 @@ def resolve(pu, mass_kg, default_reverse=True):
         raise ValueError("thrust_table: auto needs propulsion.prop (e.g. 'Gemfan 513D 5.1x3.5x3 3D') and propulsion.motor "
                          "(e.g. 'BrotherHobby LPD 2306.5 2000KV')")
     made = make(pu.get("motor"), pu["prop"], pu.get("motor_kv"), pu.get("motor_rated_voltage"), mass_kg,
-                pu.get("motor_resistance"), pu.get("motor_no_load_current"))
+                pu.get("motor_resistance"), pu.get("motor_no_load_current"), pu.get("esc_confidence"))
     pu.update(motor_kv=float(made["motor"].kv), motor_resistance=float(made["R"]), motor_no_load_current=float(made["I0"]))
     if pu.get("motor_max_current") is None and made["spec"].get("peak_current_a"):
         pu["motor_max_current"] = made["spec"]["peak_current_a"]
     if made["prop"].three_d and default_reverse:
         pu["reverse_thrust_ratio"] = 1.0
-    pu["thrust_table"] = dict(name=made["name"], kind=made["kind"], text=made["text"], warnings=made["warnings"])
+    pu["thrust_table"] = dict(name=made["name"], kind=made["kind"], text=made["text"], warnings=made["warnings"], esc_margin=float(made["esc_margin"]))
     pu["prop"] = None
     return pu, made["prop"], made
 
@@ -490,49 +388,19 @@ def resolve(pu, mass_kg, default_reverse=True):
 # -----------------------------------------------------------------------------
 def check(out=print):
     """
-    Every real test is estimated without itself: once with the motor's other tests kept ("motor") and once with every test of that
-    motor hidden ("new motor").  Errors of full-throttle thrust, and of power at 40% of the test's full thrust.
+    Every real test is estimated without itself: once with the motor's other tests kept ("motor") and once with all motors of that maker
+    and stator size hidden ("new motor").  log(estimate / test) of each, for what thrust_model.py learns.
     """
-    tests, specs, result = load_tests(), load_specs(), {}
-    full = trends()
-
-    def one(t, data):
-        mo = Motor("", t.kv)
-        mo.key, mo.text = t.mkey, t.motor_name
-        pr = Prop(f"{t.prop_maker} {t.prop} {t.d:g}x{t.p:g}x{t.blades:g}")
-        pr.maker, pr.kind, pr.three_d = t.prop_maker, t.kind, False
-        r = estimate(mo, pr, float(t.volts[-1]), data=data)["rows"]
-        k = t.rho / RHO0                            # thin air: same rpm-torque balance only roughly; few tests
-        goal = 0.4 * t.thrust[-1]
-        if not t.thrust[0] <= goal:
-            return r["thrust"][-1] * k / t.thrust[-1] - 1.0, None
-        real = np.exp(np.interp(math.log(goal), np.log(t.thrust), np.log(t.watts)))
-        est = np.exp(np.interp(math.log(goal), np.log(r["thrust"]), np.log(r["watts"])))
-        return r["thrust"][-1] * k / t.thrust[-1] - 1.0, est / real - 1.0
-
-    point = {id(q["t"]): q for q in full.points}
-    for mode in ("motor", "new motor"):
-        err = []
-        for t in tests:
-            spec = specs.get((*t.mkey, t.kv), {})
-            if t.kind != "normal" or len(t.thrust) < 3 or not spec.get("mass_g"):
-                continue
-            hide = (lambda u: u is t) if mode == "motor" else (lambda u: u.mkey == t.mkey)        # noqa: E731
-            if mode == "motor" and not any(u.mkey == t.mkey and u is not t and id(u) in point for u in tests):
-                continue
-            data = object.__new__(Trends)
-            data.specs, data.r_fit, data.i_fit = full.specs, full.r_fit, full.i_fit
-            data.points = [q for q in full.points if not hide(q["t"])]
-            data.kv_all, data.beta = full.kv_all, full.beta
-            drop = {(q["t"].pkey) for q in full.points if hide(q["t"])} - {q["t"].pkey for q in data.points}
-            keep = [j for j, q in enumerate(full.normal) if q["t"].pkey not in drop]
-            data.normal, data.left = [full.normal[j] for j in keep], full.left[keep]
-            err.append((t, *one(t, data)))
-        result[mode] = err
-        for lab, sel in (("all", err), ("4.5 to 6.5 inch", [e for e in err if 4.5 <= e[0].d <= 6.5])):
-            a, b = np.array([e[1] for e in sel]), np.array([e[2] for e in sel if e[2] is not None])
-            out(f"{mode:10s} {lab:16s} {len(a):4d} tests: full-throttle thrust {100 * np.median(a):+5.1f}% middle, half within {100 * np.median(abs(a)):.0f}%, "
-                f"nine of ten within {100 * np.percentile(abs(a), 90):.0f}%; power {100 * np.median(b):+5.1f}%, {100 * np.median(abs(b)):.0f}%, {100 * np.percentile(abs(b), 90):.0f}%")
+    data, result = model(), {}
+    inch = data.c["d"] / INCH
+    for mode, hide in (("motor", data.hidden_one), ("new motor", data.hidden)):
+        err = result[mode] = {k: hide(k)[0] for k in ("thrust", "watts", "part")}
+        for lab, sel in (("all", inch > 0), ("4.5 to 5.5 inch", (inch > 4.5) & (inch <= 5.5)), ("under 4.5 inch", inch <= 4.5)):
+            text = f"{mode:10s} {lab:16s} {sel.sum():5d} tests"
+            for k, name in (("thrust", "full thrust"), ("watts", "full amps"), ("part", f"power at {100 * PART:.0f}%")):
+                e = 100 * np.expm1(err[k][sel & np.isfinite(err[k])])
+                text += f"; {name} {np.median(e):+.0f}% middle, half within {np.median(abs(e)):.0f}%, nine of ten within {np.percentile(abs(e), 90):.0f}%"
+            out(text)
     return result
 
 
@@ -543,8 +411,9 @@ def compare(path, out=print):
     Returns one dict per test: errors (estimate / test - 1) of thrust and amps at full throttle and of power at 40% of the full thrust,
     and the ESC size from the estimated and from the measured amps.
     """
-    from propulsion import ESC_MARGIN, ESC_SIZES
-    esc = lambda amps: next((s for s in ESC_SIZES if s >= ESC_MARGIN * amps - 1e-9), math.inf)      # noqa: E731
+    from propulsion import ESC_SIZES
+    data = model()
+    esc = lambda amps: next((s for s in ESC_SIZES if s >= amps - 1e-9), math.inf)                   # noqa: E731
     got, known, no = [], 0, []
     for t in load_tests(path):
         try:
@@ -556,21 +425,20 @@ def compare(path, out=print):
         except ValueError as why:
             no.append(f"{t.motor_name}: {why}")
             continue
-        r, k, goal = e["rows"], t.rho / RHO0, 0.4 * t.thrust[-1]
+        r, k, goal = e["rows"], t.rho / RHO0, PART * t.thrust[-1]
         power = None
-        if t.thrust[0] <= goal:
-            at = lambda x, y: np.exp(np.interp(math.log(goal), np.log(x), np.log(y)))               # noqa: E731
-            power = float(at(r["thrust"], r["watts"]) / at(t.thrust, t.watts) - 1.0)
+        if t.thrust[0] <= goal:                     # at the same newtons, which is not the same share of the estimate's own full thrust
+            power = float(np.exp(np.interp(math.log(goal), np.log(r["thrust"]), np.log(r["watts"]))) / part_watts(t) - 1.0)
         amps, real = r["watts"][-1] / r["volts"][-1], t.watts[-1] / t.volts[-1]
         got.append(dict(test=t, own_motor=e["own_motor"], own_prop=e["own_prop"], thrust=float(r["thrust"][-1] * k / t.thrust[-1] - 1.0),
                         amps=float(amps / real - 1.0), power=power, thrust_g=float(r["thrust"][-1] * k / GRAM), amps_a=float(amps), real_amps=float(real),
-                        esc=esc(amps), esc_real=esc(real)))
+                        esc=esc(amps * data.spare(e["unsure"]["watts"], CONFIDENCE)), esc_real=esc(real)))
     out(f"{len(got)} tests of {len({(*g['test'].mkey, g['test'].kv) for g in got})} motors, none of them in {os.path.basename(TESTS)}"
         + (f" ({known} skipped: that motor and propeller are in it)" if known else "") + (f" ({len(no)} without an estimate)" if no else ""))
     if not got:
         return got
     out("estimate against test: middle error (+ = estimate too high), half of the tests are closer than, nine of ten are closer than")
-    out(f"{'':30s}{'tests':>6s}  {'full thrust':>18s}  {'full amps':>18s}  {'power at 40%':>18s}   ESC too small / same size")
+    out(f"{'':30s}{'tests':>6s}  {'full thrust':>18s}  {'full amps':>18s}  {'power at 40%':>18s}   ESC too small / sizes too big")
 
     def line(label, sel):
         if not sel:
@@ -579,7 +447,7 @@ def compare(path, out=print):
         for key in ("thrust", "amps", "power"):
             v = 100 * np.array([g[key] for g in sel if g[key] is not None])
             text += f"  {np.median(v):+4.0f}% {np.median(abs(v)):4.0f}% {np.percentile(abs(v), 90):5.0f}%" if len(v) else f"  {'-':>18s}"
-        out(text + f"   {100 * np.mean([g['esc'] < g['real_amps'] for g in sel]):5.1f}% / {100 * np.mean([g['esc'] == g['esc_real'] for g in sel]):.0f}%")
+        out(text + f"   {100 * np.mean([g['esc'] < g['real_amps'] for g in sel]):5.1f}% / {np.mean([ESC_SIZES.index(g['esc']) - ESC_SIZES.index(g['esc_real']) for g in sel if g['esc'] in ESC_SIZES and g['esc_real'] in ESC_SIZES]):.1f}")
 
     line("all", got)
     line("motor in the data file", [g for g in got if g["own_motor"]])

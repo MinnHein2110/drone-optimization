@@ -101,8 +101,11 @@ from attitude import best_attitude
 # Version 3.10 (Jan 2027): propulsion.thrust_table: auto makes the thrust table from the names of the motor and the propeller (thrust.py):
 # a real test from data/motor_tests.csv when there is one, otherwise an estimate from those tests, also for 3D propellers.  The ESC size is
 # worked out from the amps at full throttle (propulsion.esc_max_current: auto).  Without thrust_table: auto every number is as in 3.9.1.
+#
+# Version 3.11 (Jan 2027): that estimate and the ESC margin are learned from 1032 real tests instead of typed-in trends and a fixed 20%
+# (thrust_model.py); propulsion.esc_confidence says in how many % of the cases the ESC must be big enough.
 
-VERSION = "3.10"
+VERSION = "3.11"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have
@@ -227,6 +230,7 @@ DEFAULT_CONFIG = {
         "motor_max_current": None,        # A, continuous limit of the motor (None = no limit)
         "esc_resistance": 0.0,            # ohm, ESC + wiring in series with the motor
         "esc_max_current": None,          # A, continuous ESC limit (None or "auto" = big enough; the report says which size, v3.10)
+        "esc_confidence": None,           # %, in how many cases that size must be enough (None = 98); from errors on real tests, v3.11
         "rotor_inertia": None,            # kg m^2 of propeller + motor rotor (None = estimated from the masses)
         "motor_rated_voltage": None,      # V, for the resistance estimate (None = the pack's voltage)
         "reverse_thrust_ratio": 0.73,     # reversible rotors: max reverse thrust = this x the computed forward thrust
@@ -692,6 +696,8 @@ def _check_config(cfg, user=None):
         where = "propulsion" if nm == BASE_TYPE else f"rotor_types.{nm}.propulsion"
         need(tp["esc_max_current"] in (None, "auto") or (isinstance(tp["esc_max_current"], (int, float)) and float(tp["esc_max_current"]) > 0),
              f"{where}.esc_max_current must be amps or auto")
+        need(tp["esc_confidence"] is None or (isinstance(tp["esc_confidence"], (int, float)) and 50 <= float(tp["esc_confidence"]) <= 99.5),
+             f"{where}.esc_confidence must be between 50 and 99.5 (%)")
         need(sum(bool(tp[k]) for k in ("prop", "prop_file", "thrust_table")) <= 1,
              f"{where}: give one of prop (the name), prop_file or thrust_table, not several")
         if tp["prop"]:

@@ -59,7 +59,6 @@ CURVE_POINTS = 14          # thrust levels sampled for c_tau and the power curve
 CURVE_LOW = 0.08           # lowest sampled thrust, as a share of the max thrust
 FLIGHT_TABLE_POINTS = 48   # powers at which the battery is discharged for the flight-time table
 
-ESC_MARGIN = 1.2           # the ESC's continuous rating must be at least this x the motor's full-throttle amps
 ESC_SIZES = (5, 6, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 100, 120, 150, 180, 200, 250, 300)   # A, as sold
 
 _SOLVER = PropulsionSolver()
@@ -473,27 +472,39 @@ def fit_power_curve(T, P):
 # -----------------------------------------------------------------------------
 # What opt.py needs
 # -----------------------------------------------------------------------------
-def esc_size(unit, full_volts, rho, typed=None):
+def esc_margin(p, table):
+    """
+    Version 3.11: full-throttle amps x this = the ESC rating that is enough in esc_confidence % of the cases.  It follows from the errors
+    that thrust_model.py counted on real tests: small for a tested pair, larger the less the tests say about the parts.
+    """
+    if isinstance(table, dict) and table.get("esc_margin"):
+        return float(table["esc_margin"])
+    import thrust
+    percent = float(p.get("esc_confidence") or thrust.CONFIDENCE)
+    return thrust.model().spare_tested(percent) if table else thrust.model().spare_any(percent)
+
+
+def esc_size(unit, full_volts, rho, margin, typed=None):
     """
     Version 3.10: the ESC of one motor.  The most amps are drawn at full throttle on a full battery, before it sags; the ESC's
-    CONTINUOUS rating should be ESC_MARGIN above that, rounded up to a size that is sold.  A typed ESC is kept and only compared.
+    CONTINUOUS rating should be `margin` x that (esc_margin), rounded up to a size that is sold.  A typed ESC is kept and only compared.
     """
     free = copy.copy(unit)
     free.system = SystemSpec(resistance_ohm=unit.system.resistance_ohm, max_current_a=None)
     amps = float(free.at(1.0, full_volts, rho).motor_current_a)
     if not math.isfinite(amps) or amps <= 0.0:
         return None
-    size = next((s for s in ESC_SIZES if s >= ESC_MARGIN * amps - 1e-9), None)
+    size = next((s for s in ESC_SIZES if s >= margin * amps - 1e-9), None)
     i_max = unit.motor.current_max_a
     warnings = []
     if size is None:
-        warnings.append(f"no common ESC is big enough for {amps:.0f} A with {100 * (ESC_MARGIN - 1):.0f}% to spare")
+        warnings.append(f"no common ESC is big enough for {amps:.0f} A with {100 * (margin - 1):.0f}% to spare")
     if typed is not None and float(typed) < amps:
         warnings.append(f"your {float(typed):g} A ESC is too small: full throttle on a full battery draws {amps:.0f} A" + (f", take {size} A or more" if size else ""))
     if math.isfinite(i_max) and amps > i_max:
         warnings.append(f"full throttle on a full battery draws {amps:.0f} A, more than the motor's {i_max:g} A limit: limit the throttle in the "
                         "flight controller or take a smaller propeller")
-    return dict(size=size, amps=amps, volts=float(full_volts), margin=ESC_MARGIN, typed=None if typed is None else float(typed), warnings=warnings)
+    return dict(size=size, amps=amps, volts=float(full_volts), margin=float(margin), typed=None if typed is None else float(typed), warnings=warnings)
 
 
 def build_units(types, counts, pack, base_dir=".", rho=1.225):
@@ -522,7 +533,7 @@ def build_units(types, counts, pack, base_dir=".", rho=1.225):
         units.append(Unit(name, counts[name], prop, motor, p,
                           t["m_prop"], t["m_motor"], t["D_motor"], t["D_prop"]))
         typed = p.get("esc_max_current")
-        extras[name]["esc"] = esc_size(units[-1], pack.ocv(1.0), rho, None if typed == "auto" else typed)
+        extras[name]["esc"] = esc_size(units[-1], pack.ocv(1.0), rho, esc_margin(p, table), None if typed == "auto" else typed)
     return units, extras
 
 

@@ -1,4 +1,4 @@
-# opt.py version 3.10: any fully actuated multirotor, with real motor, propeller and battery data
+# opt.py version 3.11: any fully actuated multirotor, with real motor, propeller and battery data
 
 One config file describes the drone and the job; `opt.py` searches rotor positions and thrust axes.
 Version 3.1 is faster, scores mixed rotors and tight clearances more fairly, refines results along the
@@ -14,7 +14,8 @@ job now keeps 30% spare thrust, max thrust respects the battery's cutoff voltage
 better. Version 3.7 counts the thrust a rotor loses when it sits in another rotor's air stream (`wake.thrust_loss`).
 Version 3.8 picks the battery from the motor data and sizes the centre hub around it (`battery.pack: auto`, see below).
 Version 3.9 times a drone for every angle on its cheapest hover side, not on the average of six (`power.hover_attitude`).
-Version 3.10 makes the thrust table and the ESC size from the names of the motor and the propeller (`thrust_table: auto`, see below).
+Version 3.10 makes the thrust table and the ESC size from the names of the motor and the propeller (`thrust_table: auto`, see below); since 3.11 that
+estimate and the ESC margin are learned from real tests, without typed-in corrections.
 Some older designs are no longer valid: re-score them with `--evaluate` (top of `CHANGELOG.md`).
 To score designs with the settings of an earlier version, add `tests/legacy_v38.yaml`, `legacy_v36.yaml`, `legacy_v35.yaml` or `legacy_v30.yaml`.
 
@@ -95,30 +96,40 @@ propulsion:
   esc_max_current: auto
 ```
 
-`thrust.py` looks in `data/motor_tests.csv` (585 real tests, each with its link). If this motor was tested with this propeller, that test is used. If not, it
-makes an **estimate** and says so:
+`thrust.py` looks in `data/motor_tests.csv` (1032 real tests, each with its link). If this motor was tested with this propeller, that test is used. If not, it
+makes an **estimate** and says so (`thrust_model.py`):
 
-1. Motor: resistance and no-load current as printed, or from the trend of the printed values; the speed under load from this motor's own tests with
-   other propellers, or from similar motors.
-2. Propeller: thrust and torque from its tests on other motors, or from the trend of 143 tested propellers.
-3. 3D propeller: PyThrust calculates a normal and a symmetric blade of this size; the ratio is applied to step 2. The blade shape is assumed.
-4. ESC: amps at full throttle on a full battery + 20%, rounded up to a size that is sold. Compare it with the *continuous* rating, not the burst one.
+1. Physics: one set of ten numbers, fitted to all tests, says how thrust and torque follow from a propeller's diameter, pitch and blades, and how far a motor slows
+   down under load. An overloaded motor needs no special rule: its winding resistance under load comes out about twice the printed cold one.
+2. Correction: what the physics misses is learned from the tests (Gaussian process). A test counts more the more it is like your pair: size, pitch, blades, KV,
+   volts, weight, load, and the same motor, maker, propeller or test bench. How much each of these matters is learned too.
+3. How sure: whole motor families are hidden and estimated, and the code counts how far off it was. The error in the report comes from that count.
+4. ESC: amps at full throttle on a full battery x a margin from the same count, rounded up to a size that is sold. The margin is big enough in 98% of the cases
+   (`propulsion.esc_confidence`): about 1.13 x for a tested pair, 1.27 x for the 513D on the LPD motor, 1.36 x when nothing is known about the parts. Compare the
+   size with the *continuous* rating, not the burst one.
+5. 3D propeller: PyThrust calculates a normal and a symmetric blade of this size; the ratio is applied to the normal one. The blade shape is assumed.
 
-How far off it is, measured by hiding each real test and estimating it (`python thrust.py --check`):
+What was learned is kept in `data/thrust_model.json`. Add a test to `data/motor_tests.csv` and the next run learns again by itself (about a minute).
 
-| | Full-throttle thrust | Power at the same thrust |
-|---|---|---|
-| This motor was tested with another propeller | half within 5%, nine of ten within 16% | 5%, 15% |
-| This motor was never tested | 8%, 22% | 6%, 18% |
-| **Same, 629 maker tests the estimate has never seen** (`data/unseen_tests.csv`) | 12%, 38% | 14%, 57% |
-| of these, 4.5 to 5.5 inch propellers (374) | 9%, 26% | 16%, 57% |
-| Same, 251 unseen tests of an independent bench (24 motors, mostly 5 inch) | 9%, 23% | 4%, 11% |
-| 3D propeller | one published value: 12.6 N, estimate 12.5 N | a quadcopter used 13 to 21% more in hover, electronics included |
+How far off it is. 175 maker tests (`data/unseen_tests.csv`, whole motor families picked by chance) and 251 tests of an independent bench (24 motors) were locked
+away before anything was fitted. Both versions estimated the same 426 tests:
 
-`python thrust.py --compare` repeats the unseen part, also split by size and maker, and compares your own tests with `--compare my_tests.csv`. Weak spots: small
-motors with propellers under 4.5 inch (22%, 62%) and motors pushed hard by a big propeller or a high KV, where the estimate is too high. The ESC size was smaller
-than the amps really drawn in 7% of the unseen tests (5 inch on 6S with a 28 to 40 g motor: 1%); taking 1.5 x the amps instead of 1.2 x leaves 1.4%. None of
-these tests is of a 3D propeller. The independent bench's numbers are not in this repository (no reuse licence).
+| Locked-away tests | | 3.10 | 3.11 |
+|---|---|---|---|
+| Full-throttle thrust | half within / nine of ten within | 10% / 35% | **9% / 25%** |
+| Full-throttle amps | | 16% / 50% | **10% / 33%** |
+| Power at 40% thrust | | 6% / 45% | 7% / **36%** |
+| Thrust, propellers under 4.5 inch (87 tests) | | 15% / 69% | **9% / 40%** |
+| ESC smaller than the amps really drawn | | 8.2% | **0.9%** |
+
+With only that one test hidden (the motor was tested with other propellers) it is 2% / 8% in thrust, and 7% / 17% with the whole family hidden
+(`python thrust.py --check`). `python thrust.py --compare` repeats the maker part, split by size and maker, and compares your own tests with
+`--compare my_tests.csv`. Still weak: power at 40% thrust in maker tables (half within 16%, against 4% on the independent bench; makers' tables disagree with each
+other), and propellers under 4.5 inch. Two more families had been locked away, but the older data held relatives of them, so they were taken out. The independent bench's numbers
+are not in this repository (no reuse licence).
+
+3D propellers: none of these tests is of one. The only published numbers: 12.6 N maximum for the 513D on this motor (voltage not given; the estimate is 12.0 N at 21 V
+and 13.8 N at 23.4 V), and a quadcopter that used 6 to 15% more power in hover than estimated, electronics included.
 
 Your own thrust-stand numbers are better than any of this: put them in a CSV and give its name as `thrust_table`, or add rows to `data/motor_tests.csv`.
 A normal propeller spun backwards is a different matter: two measured ones (`data/reverse_tests.csv`) gave 0.4 and 0.6 x their forward thrust for the same
@@ -245,7 +256,7 @@ upright drones, whatever the goal was. With `--plot` it also saves a 3D view.
 
 ## Repository layout
 
-- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.10).
+- `opt.py`, `drone_config.yaml`, `examples/`, `tests/`: the current optimizer (version 3.11).
 - `thrust.py`, `data/motor_tests.csv`, `data/motor_specs.csv`: the thrust table from part names, and the real tests behind it (add your own rows).
 - `autosize.py`, `data/battery_packs.csv`: the automatic battery and hub, and the list of real packs (add your own rows).
   `data/battery_packs_to_check.csv`: packs left out because their printed numbers look too good.

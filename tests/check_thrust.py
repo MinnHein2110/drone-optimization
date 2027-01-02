@@ -1,10 +1,11 @@
 """
-Checks of the thrust table from part names (thrust.py) and the ESC size, version 3.10: the data file against physics, names, a real
+Checks of the thrust table from part names (thrust.py) and the ESC size, version 3.11: the data file against physics, names, a real
 test given back unchanged, the estimate against every real test it was not allowed to see, 3D propellers against the published numbers for
-the Gemfan 513D, the ESC size against Ohm's law, and opt.py's config with thrust_table: auto.
+the Gemfan 513D, the ESC size against Ohm's law and against unseen amps, and opt.py's config with thrust_table: auto.
 """
 import contextlib
 import io
+import json
 import math
 import os
 import subprocess
@@ -75,25 +76,40 @@ check("a real test is used when there is one", real["kind"] == "measured" and in
 check("and gives the maker's thrust and watts back", abs(top.thrust_n / src.thrust[-1] - 1) < 0.01 and abs(top.battery_power_w / src.watts[-1] - 1) < 0.01,
       f"{top.thrust_n:.2f} N / {src.thrust[-1]:.2f} N, {top.battery_power_w:.0f} W / {src.watts[-1]:.0f} W")
 
+# --- what was learned -----------------------------------------------------------------------------------------------------------
+import thrust_model as tm               # noqa: E402
+kept = th.model()
+check("the kept result belongs to the data files", json.load(open(th.LEARNED))["data"] == tm.fingerprint((th.TESTS, th.SPECS)))
+few = [t for t in tests if 4.5 < t.d <= 5.5][::12]                                     # learns again from a few tests: the whole way, in seconds
+small_model = tm.Model(few, th.load_specs())
+again = tm.Model(few, th.load_specs(), small_model.to_keep())
+pair = (("tmotor", "v2306v3"), 1950, th.Prop("5x4.3x3"), None, 23.4, 33.0, 0.06, 1.2)
+one, two = small_model.full_throttle(*pair), again.full_throttle(*pair)
+check("learning works from other data, and the kept numbers give the same model", 8 < one["thrust"][0] < 25 and all(abs(one[k][0] / two[k][0] - 1) < 1e-9 for k in tm.TARGETS),
+      f"{len(few)} tests, {one['thrust'][0]:.1f} N; all {len(kept.tests)} tests: {kept.full_throttle(*pair)['thrust'][0]:.1f} N")
+check("a motor with related tests is more certain than without", all(np.nanmedian(kept.hidden(k)[1]) > 1.2 * np.nanmedian(kept.hidden_one(k)[1]) for k in tm.TARGETS))
+odd = kept.full_throttle(None, 6000, th.Prop("2x1.5x4"), None, 7.4, 6.0, 0.25, 0.5)
+check("a pair unlike any test is called less certain", odd["watts"][1] > kept.full_throttle(*pair)["watts"][1], f"{odd['watts'][1]:.2f} against {kept.full_throttle(*pair)['watts'][1]:.2f}")
+
 # --- the estimate against tests it did not see --------------------------------------------------------------------------------
 with contextlib.redirect_stdout(io.StringIO()):
     result = th.check()
-for mode, (t50, p50, t90, p90) in th.TYPICAL_ERROR.items():
-    a = np.abs([e[1] for e in result[mode]]) * 100
-    b = np.abs([e[2] for e in result[mode] if e[2] is not None]) * 100
-    got = (np.median(a), np.median(b), np.percentile(a, 90), np.percentile(b, 90))
-    check(f"errors on {len(a)} hidden tests are what the report says ({mode})", all(g <= w + 1.5 for g, w in zip(got, (t50, p50, t90, p90))),
-          "thrust / power, half within {:.0f} / {:.0f}%, nine of ten within {:.0f} / {:.0f}%".format(*got))
+for mode, k, half, most in (("motor", "thrust", 3, 9), ("motor", "part", 4, 13), ("new motor", "thrust", 7.5, 18), ("new motor", "part", 9.5, 25)):      # as in the README
+    a = 100 * np.abs(np.expm1(result[mode][k][np.isfinite(result[mode][k])]))
+    check(f"errors on {len(a)} hidden tests ({mode}, {k})", np.median(a) < half and np.percentile(a, 90) < most, f"half within {np.median(a):.1f}%, nine of ten within {np.percentile(a, 90):.0f}%")
 
 # --- tests that are in no data file of the estimate ---------------------------------------------------------------------------
 said = []
 unseen = th.compare(th.UNSEEN, out=said.append)
 own = {(t.mkey, t.kv, t.d, t.p, t.blades) for t in tests}
-check("unseen tests: none is in motor_tests.csv", len(unseen) > 600 and not any((g["test"].mkey, g["test"].kv, g["test"].d, g["test"].p, g["test"].blades) in own for g in unseen),
+check("unseen tests: none is in motor_tests.csv", len(unseen) > 170 and not any((g["test"].mkey, g["test"].kv, g["test"].d, g["test"].p, g["test"].blades) in own for g in unseen),
       f"{len(unseen)} tests")
 five = np.abs([g["thrust"] for g in unseen if 4.5 < g["test"].d <= 5.5]) * 100
-check("unseen tests: 5 inch thrust errors are what the README says", np.median(five) < 10 and np.percentile(five, 90) < 27.5, f"half within {np.median(five):.0f}%, nine of ten within {np.percentile(five, 90):.0f}%")
+check("unseen tests: 5 inch thrust errors are what the README says", np.median(five) < 12 and np.percentile(five, 90) < 29, f"half within {np.median(five):.0f}%, nine of ten within {np.percentile(five, 90):.0f}%")
 check("unseen tests: the table is printed", any(s.startswith("all") for s in said) and any(s.startswith("new motor") for s in said))
+check("unseen tests: no motor family was learned from", not {tm.family(*g["test"].mkey) for g in unseen} & {tm.family(*t.mkey) for t in tests})
+short = np.mean([g["esc"] < g["real_amps"] for g in unseen])
+check("unseen tests: the ESC is big enough as often as promised", short <= 0.03, f"too small in {100 * short:.1f}% of {len(unseen)}, promised {100 - th.CONFIDENCE:g}%")
 g = unseen[0]
 check("unseen tests: an error is estimate / test - 1", abs(g["thrust_g"] * th.GRAM / g["test"].thrust[-1] - 1 - g["thrust"]) < 1e-9)
 
@@ -104,18 +120,21 @@ check("a 3D propeller is marked as an estimate", mine["kind"] == "estimate" and 
 check("513D on the LPD motor: 12.6 N published (arXiv 2209.10024)", abs(est["thrust"][-1] / 12.6 - 1) < 0.15, f"estimate {est['thrust'][-1]:.1f} N")
 quad = th.estimate(th.Motor("T-Motor F60 PRO V 1950KV"), p, 23.4)["rows"]
 pairs = [(1.05 * 9.81 / 4, 88.0), (1.27 * 9.81 / 4, 121.0)]
-check("513D quadcopter: hover watts per motor (PMC12606098, whole drone)", all(0.75 < power_at(quad, n) / w < 1.1 for n, w in pairs),
+check("513D quadcopter: hover watts per motor (PMC12606098, whole drone)", all(1.05 < w / power_at(quad, n) < 1.16 for n, w in pairs),
       ", ".join(f"{power_at(quad, n):.0f} / {w:.0f} W at {n:.1f} N" for n, w in pairs))
 rt, rq, _ = th.symmetric_ratio(5.1, 3.5, 3.0, 0.16, 30000)
 check("a symmetric blade gives less thrust and needs less torque", 0.55 < rt < 0.9 and 0.6 < rq < 1.0 and rq > rt, f"{rt:.2f} x, {rq:.2f} x")
 
 # --- ESC --------------------------------------------------------------------------------------------------------------------
-e = pr.esc_size(unit, 25.2, 1.225)
-check("ESC: 20% above the full-throttle amps, rounded up", e["size"] in pr.ESC_SIZES and 1.2 * e["amps"] <= e["size"] < 1.2 * e["amps"] + 20, f"{e['amps']:.1f} A -> {e['size']} A")
+e = pr.esc_size(unit, 25.2, 1.225, real["esc_margin"])
+margins = [real["esc_margin"], mine["esc_margin"], kept.spare_any(th.CONFIDENCE)]
+check("ESC: the less is known, the more to spare", 1.0 < margins[0] < margins[1] < margins[2] < 2.0, "tested pair {:.2f} x, 513D estimate {:.2f} x, unknown {:.2f} x".format(*margins))
+check("ESC: a higher confidence asks for more", kept.spare(0.12, 90) < kept.spare(0.12, 98) < kept.spare(0.12, 99.5))
+check("ESC: full-throttle amps x the margin, rounded up", e["size"] in pr.ESC_SIZES and e["margin"] * e["amps"] <= e["size"] < e["margin"] * e["amps"] + 20, f"{e['amps']:.1f} A -> {e['size']} A")
 op = unit.at(1.0, 25.2, 1.225)
 check("ESC: amps follow Ohm's law", abs(e["amps"] - (25.2 - op.rpm / motor.kv_rpm_per_v) / real["R"]) < 0.02 * e["amps"])
 small = pr.Unit("u", 1, prop, motor, {"esc_max_current": 20}, 0.004, 0.034, 0.03, 0.13)
-e2 = pr.esc_size(small, 25.2, 1.225, 20)
+e2 = pr.esc_size(small, 25.2, 1.225, real["esc_margin"], 20)
 check("ESC: a typed one still limits the thrust and is called too small", small.i_limit == 20 and e2["size"] == e["size"] and "too small" in e2["warnings"][0])
 
 # --- opt.py ------------------------------------------------------------------------------------------------------------------
@@ -131,7 +150,6 @@ code = ("import json,opt,yaml; t=opt.ROTOR_TYPES['base']; opt.print_rotor_table(
 
 def run(config, saved):
     r = subprocess.run([sys.executable, "-c", "import sys; sys.argv=['opt.py','--config',r'%s']; " % config + code % saved], cwd=ROOT, capture_output=True, text=True)
-    import json
     line = [ln for ln in r.stdout.splitlines() if ln.startswith("@")]
     return (json.loads(line[0][1:]) if line else None), r.stdout + r.stderr
 

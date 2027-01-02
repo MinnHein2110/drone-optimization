@@ -282,8 +282,10 @@ propulsion:                 # version 3.4: real parts instead of typed numbers (
   motor_max_current:        # A, continuous limit (empty = none).  Max thrust is held to it
   esc_resistance: 0.0       # ohm, ESC + wires in series with the motor
   esc_max_current: auto     # A, continuous rating of your ESC.  auto (or empty) = the report works out the size you need:
-                            # full-throttle amps on a full battery + 20%, rounded up to a size that is sold.  A typed
-                            # ESC limits the thrust, and the report says so when it is too small
+                            # full-throttle amps on a full battery with room for the error of the numbers, rounded up to
+                            # a size that is sold.  A typed ESC limits the thrust, and the report says so when it is too small
+  esc_confidence:           # %, version 3.11: in how many cases that size must be enough (empty = 98).  The room comes from
+                            # errors counted on real tests: small for a tested pair, larger for parts nobody tested
   reverse_thrust_ratio: 0.73  # max reverse thrust / max forward thrust of a reversible rotor.  An estimate (there is
                             # no reverse data for most propellers): measure yours if you can
   motor_rated_voltage:      # V, the voltage the motor is sold for (6S = 22.2); for the resistance estimate,

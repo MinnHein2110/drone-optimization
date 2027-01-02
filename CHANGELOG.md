@@ -1,3 +1,19 @@
+# opt.py 3.11: the thrust and ESC estimate is learned from tests, not typed in (Jan 2027)
+
+- **No hand-set corrections**: the trends, the table of typical errors, the volts factor and the fixed 20% for the ESC are gone. `thrust_model.py` fits the physics of
+  a motor and a propeller to all tests and learns the rest from how alike two parts are. There is no rule for small propellers or overloaded motors.
+- **More to learn from**: 1032 tests and 385 motors (585 and 241 before), the new ones from FPV-DB (CC BY 4.0).
+- **ESC margin from counted errors**: big enough in `propulsion.esc_confidence` % of the cases (98 unless you type another). It is smaller for a tested pair and larger
+  for parts nobody tested.
+- **Reports state the error of your pair**, not one number for all.
+- On 426 locked-away tests: nine of ten within 25% in full-throttle thrust (35% before), 33% in amps (50%), 36% in power at 40% thrust (45%); the ESC was too small in
+  0.9% (8.2%). The middle error hardly moved: 9% in thrust (10%), 7% in power at 40% (6%), 10% in amps (16%).
+- `data/unseen_tests.csv` now holds only the 181 locked-away maker tests (629 before; the others are learned from), 175 of which give an estimate.
+- Learning takes about a minute and only happens when `data/motor_tests.csv` or `data/motor_specs.csv` changes; the result is kept in `data/thrust_model.json`.
+- `examples/my_drone.yaml`: same battery, 8.1 minutes before a search (7.8), full throttle on a full battery 40 A (32 A), ESC 55 A (40 A).
+
+A typed thrust table or propeller name gives the same flight numbers as in 3.10; only the suggested ESC size can differ.
+
 # opt.py 3.10: the thrust table and the ESC size from the names of the parts (Jan 2027)
 
 Until now somebody had to make the thrust table by hand. Now you type the names printed on the motor and the propeller:

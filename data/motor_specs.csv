@@ -1,8 +1,36 @@
 # Motor data as printed by the maker or shop on the source page (read 1 Jan 2027). Empty = not printed. idle_current_a was measured at idle_voltage_v.
+# Rows whose source is not a maker or rotorama.com page come from FPV-DB (fpv-db.com, CC BY 4.0).
 motor_maker,motor,kv,mass_g,idle_current_a,idle_voltage_v,resistance_mohm,peak_current_a,peak_power_w,diameter_mm,height_mm,source
+AOS RC,Supernova 1605,3900,13.3,,,88,,,20.3,14.2,https://www.racedayquads.com/products/pre-order-aos-rc-supernova-1605-fpv-motor-3900kv
+Axisflying,AE2306.5 V2,1860,33.7,,,70.62,,,27.9,32.7,https://www.axisflying.com/products/5inch-brushless-economic-fpv-motor-ae23065-v2
 Axisflying,AE2306.5 V2,1960,33.7,1.28,10,60.16,44.54,1041.79,27.9,32.7,https://www.rotorama.com/assets/docs/3c99791a55d3f2882960ea6de54e3c06/56250-1/manual-ae2306.5-v2-1960kv-en.pdf
+Axisflying,AF2207.5,1860,33.9,,,63.42,,,27,20.45,https://www.axisflying.com/products/5-inch-brushless-motor
+Axisflying,AF2207.5,1960,33.9,,,61.49,,,27,20.45,https://www.axisflying.com/products/5-inch-brushless-motor
+Axisflying,AF2406-X Modular,1860,35.1,,,78.00,,,29.5,32.55,https://www.axisflying.com/products/modular-motor-af2406-4-6s
+Axisflying,AF2406-X Modular,2080,35.1,,,66,,,29.5,32.55,https://www.axisflying.com/products/modular-motor-af2406-4-6s
+Axisflying,Blackbird V4 2307,1960,34.74,,,,,,27.8,32.9,https://www.axisflying.com/products/co-brand-with-blackbird-v4-2307-5inch-brushless
+Axisflying,Blackbird V4 2307,2060,34.74,,,57.34,,,27.8,32.9,https://www.axisflying.com/products/co-brand-with-blackbird-v4-2307-5inch-brushless
+Axisflying,C227,1960,35.8,,,64.75,,,28,32.5,https://www.axisflying.com/products/c227-5-inch-c2207-1960kv-brushless-motor
 Axisflying,C246 2406,1850,31,,,,41.5,,29.3,31.8,https://www.rotorama.com/assets/docs/a71b93dcaab0144bfa06b798ae23c2ed/50363-1/axisflying-c246-2406-1850kv-manual-en.pdf
+Axisflying,x SupaflyFPV x SyncFPV 2207.5,1860,35.8,,,58.13,,,27.9,32.9,https://www.axisflying.com/products/brushless-motor-22075
+Axisflying,x SupaflyFPV x SyncFPV 2207.5,1960,35.8,,,58.08,,,27.9,32.9,https://www.axisflying.com/products/brushless-motor-22075
+BrotherHobby,Avenger 2510,930,55.0,,,,,,30.3,36.5,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/b569d04352.jpg
+BrotherHobby,Avenger 2510,1030,55.0,,,,,,30.3,36.5,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/b569d04352.jpg
+BrotherHobby,Avenger 2510,1380,55.0,,,,,,30.3,36.5,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/b569d04352.jpg
+BrotherHobby,Avenger 2808,1350,55.0,,,,,,33,36.2,https://www.brotherhobby.com/avenger-2808-motor-p00185p1.html
+BrotherHobby,Avenger 2808,1500,55.0,,,48.00,,,33,36.2,https://www.brotherhobby.com/avenger-2808-motor-p00185p1.html
+BrotherHobby,Avenger 2808,1900,55.0,,,,,,33,36.2,https://www.brotherhobby.com/avenger-2808-motor-p00185p1.html
+BrotherHobby,Avenger 2810,900,64.0,,,,,,,,https://www.brotherhobby.com/avenger-2810-motor-p00172p1.html
 BrotherHobby,Avenger 2810,1180,65,1.0,10,63.56,43.5,1030.95,33.3,,https://www.rotorama.cz/assets/docs/2b4d3995004bfc12eea084e0cd3ae29e/51399-1/brotherhobby-avenger-2810-1180kv-manual-en.pdf
+BrotherHobby,Avenger 2810,1350,64.0,,,49,,,,,https://www.brotherhobby.com/avenger-2810-motor-p00172p1.html
+BrotherHobby,Avenger 2810,1500,64.0,,,43,,,,,https://www.brotherhobby.com/avenger-2810-motor-p00172p1.html
+BrotherHobby,Avenger V2 2507,1200,38.0,,,,,,30,35,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2410/photo/a902ad1b53.jpg
+BrotherHobby,Avenger V2 2507,1500,38.0,,,,,,30,35,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2410/photo/a902ad1b53.jpg
+BrotherHobby,Avenger V2 2507,1750,38.0,,,,,,30,35,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2410/photo/a902ad1b53.jpg
+BrotherHobby,Avenger V2 2507,1850,38.0,,,,,,30,35,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2410/photo/a902ad1b53.jpg
+BrotherHobby,Avenger V2 2507,2200,38.0,,,,,,30,35,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2410/photo/a902ad1b53.jpg
+BrotherHobby,Avenger V3 2812,900,76.5,,,,,,33.9,42,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/9355a2e092.jpg
+BrotherHobby,Avenger V3 2812,1115,76.5,,,,,,33.9,42,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/9355a2e092.jpg
 BrotherHobby,LA 2005,2450,20.77,0.8,8,114.34,28.80,457.92,24.6,26.9,https://www.rotorama.com/assets/docs/a22c2f37e045990f95128c86035416a1/51734-1/manual-la2005-2450kv-en.pdf
 BrotherHobby,LPD 2306.5,2000,34,,,,,1253.73,,,https://rcdrone.top/products/brotherhobby-lpd-2306-5-brushless-motor
 BrotherHobby,LPD 2306.5,2450,34,,,,,1048.73,,,https://rcdrone.top/products/brotherhobby-lpd-2306-5-brushless-motor
@@ -17,22 +45,63 @@ BrotherHobby,Sphinx FS2405,2425,30.1,,,,,,,,https://www.miniquadtestbench.com/as
 BrotherHobby,Tornado T1 2205,2600,29,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=97
 BrotherHobby,Tornado T3 2306,2450,33,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=188
 BrotherHobby,UC 2207,1750,28.4,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=285
+BrotherHobby,VS 2207,1720,32.5,,,,,,27,32.4,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2505/photo/3bb27b86a0.jpg
+BrotherHobby,VS 2207,2400,32.5,,,,,,27,32.4,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2505/photo/3bb27b86a0.jpg
+BrotherHobby,VS 2207,2700,32.5,,,,,,27,32.4,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2505/photo/3bb27b86a0.jpg
 BrotherHobby,VY 1504.5,3950,12,0.67,5,139.74,13.2,211.2,19.2,19.5,https://www.rotorama.com/assets/docs/7d3f90b05b0568c6a0d9b46b493f6346/51726-1/brotherhobby-vy1504.5-3950kv-manual-en.pdf
+BrotherHobby,VY 1507,1550,16.3,,,,,,,,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/4ced26887e.jpg
+BrotherHobby,VY 1507,1900,16.3,,,,,,,,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/4ced26887e.jpg
+BrotherHobby,VY 1507,3100,16.3,,,,,,,,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/4ced26887e.jpg
+BrotherHobby,VY 1507,4150,16.3,,,,,,,,https://ueeshop.ly200-cdn.com/u_file/UPAH/UPAH113/2409/photo/4ced26887e.jpg
+CNHL,SpeedyPizza AxisFlying Diavola 2207,2020,30.5,,,,,,26.9,32.8,https://www.racedayquads.com/products/cnhl-speedy-pizza-axisflying-diavola-2207-1960kv-brushless-motors
+Diatone,Mamba Toka 2004,1700,17.5,,,210,,,26.2,15.3,https://cdn.shopify.com/s/files/1/0027/2708/4144/files/2900KV_14.jpg
+Diatone,Mamba Toka 2004,2900,17.5,,,90,,,26.2,15.3,https://cdn.shopify.com/s/files/1/0027/2708/4144/files/2900KV_14.jpg
+EMAX,E3 Series 2207,1700,31.9,,,74,,,28.6,32.8,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2207-3-6s-1700kv-1900kv-2400kv-brushless-motor-drone-motor-accessories
+EMAX,E3 Series 2207,2400,31.9,,,48,,,28.6,32.8,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2207-3-6s-1700kv-1900kv-2400kv-brushless-motor-drone-motor-accessories
+EMAX,E3 Series 2306,1700,29.4,,,79,,,28.9,31.8,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2306-3-6s-1700kv-1900kv-2400kv-brushless-motor-drone-motor-accessories
+EMAX,E3 Series 2306,1900,29.4,,,66,,,28.9,31.8,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2306-3-6s-1700kv-1900kv-2400kv-brushless-motor-drone-motor-accessories
+EMAX,E3 Series 2306,2400,29.4,,,47,,,28.9,31.8,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2306-3-6s-1700kv-1900kv-2400kv-brushless-motor-drone-motor-accessories
+EMAX,E3 Series 2808,1300,53.6,,,56,,,34.8,37,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2808-3-6s-1300kv-1500kv-brushless-motor-drone-motor-accessories
+EMAX,E3 Series 2808,1500,53.6,,,47,,,34.8,37,https://shop.emaxmodel.com/products/eamx-ecoiii-series-2808-3-6s-1300kv-1500kv-brushless-motor-drone-motor-accessories
 EMAX,Eco 2207,1700,32.34,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=275
+EMAX,ECO II 2004,1600,18.0,,,,,,24.7,19.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2004-1600kv-2000kv-2400kv-3000kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II 2004,2000,18.0,,,158,,,24.7,19.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2004-1600kv-2000kv-2400kv-3000kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II 2004,2400,18.0,,,110,,,24.7,19.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2004-1600kv-2000kv-2400kv-3000kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II 2004,3000,18.0,,,80,,,24.7,19.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2004-1600kv-2000kv-2400kv-3000kv-brushless-motor-for-rc-drone-fpv-racing
 EMAX,ECO II 2807,1300,47.6,1.3,10,58,52,1310,33.9,34,https://www.rotorama.com/assets/docs/af1a6b7b7aa519058f4be979a30a3bcb/46221-1/emax-eco-ii-2807-1300kv-manual-en.pdf
+EMAX,ECO II Series 2207,1700,33.4,,,72,,,27.5,33.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2207-3-6s-1700kv-1900kv-2400kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II Series 2207,1900,33.4,,,59,,,27.5,33.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2207-3-6s-1700kv-1900kv-2400kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II Series 2207,2400,33.4,,,41,,,27.5,33.2,https://shop.emaxmodel.com/products/emax-eco-ii-series-2207-3-6s-1700kv-1900kv-2400kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II Series 2306,1700,30.4,,,74,,,28,31.6,https://shop.emaxmodel.com/products/emax-eco-ii-series-2306-1700kv-1900kv-2400kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II Series 2306,1900,30.4,,,62,,,28,31.6,https://shop.emaxmodel.com/products/emax-eco-ii-series-2306-1700kv-1900kv-2400kv-brushless-motor-for-rc-drone-fpv-racing
+EMAX,ECO II Series 2306,2400,30.4,,,47,,,28,31.6,https://shop.emaxmodel.com/products/emax-eco-ii-series-2306-1700kv-1900kv-2400kv-brushless-motor-for-rc-drone-fpv-racing
 EMAX,ECO III 2207,1700,31.9,1.2,10,74,42,1050,28.6,32.8,https://www.rotorama.com/assets/docs/b8e2612d99d855ec782aa6c7e4f4bd1f/50950-1/emax-eco-iii-2207-1700kv-manual-en.pdf
 EMAX,ECO III 2207,1900,31.6,1.5,10,64,50,1260,28.6,32.8,https://www.rotorama.com/assets/docs/35ecf00489071f6d11855ff7d0b462ea/50954-1/manual-en-emax-eco-iii-2207-1900kv.pdf
 EMAX,RS2306,2400,34.3,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=136
+EMAX,RSIII Series 2207,1800,29.3,,,72,,,26.9,33,https://shop.emaxmodel.com/products/emax-rsiii-2207-fpv-racing-motor
+EMAX,RSIII Series 2207,2100,29.3,,,54,,,26.9,33,https://shop.emaxmodel.com/products/emax-rsiii-2207-fpv-racing-motor
+EMAX,RSIII Series 2207,2500,29.3,,,42,,,26.9,33,https://shop.emaxmodel.com/products/emax-rsiii-2207-fpv-racing-motor
+EMAX,RSIII Series 2306,2100,27.9,,,57,,,27.3,32,https://shop.emaxmodel.com/products/emax-rsiii-2306-fpv-racing-motor
+EMAX,RSIII Series 2306,2500,27.9,,,43,,,27.3,32,https://shop.emaxmodel.com/products/emax-rsiii-2306-fpv-racing-motor
 Five33,Headsup 2207,1950,29.3,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=287
 Flash Hobby,A2207.5,1900,36.0,,,,45.38,1065,27.5,18.5,https://www.rotorama.com/assets/docs/d014c4e120ce028410c7a609279c4ab0/52401-1/flashhobby-a2207.5-1900kv-manual-en.pdf
+Flash Hobby,Arthur 2207.5,2500,36.3,,,,,,,,https://www.racedayquads.com/products/flash-hobby-arthur-2207-5-2500kv-motor
+Flash Hobby,Arthur 2807,1300,55.5,,,,,,,,https://www.racedayquads.com/products/flash-hobby-arthur-2807-1300kv-motor
 Flash Hobby,K2004 V2,2100,18.3,,,,,,25.64,12.5,https://www.rotorama.com/assets/docs/5929dd3afd66d4594f7b8491021cee1d/52439-1/flashhobby-2004v2-2100kv-manual-en.pdf
 Flash Hobby,K2207.5,1900,36,0.95,,,33.47,792.2,,,https://rcdrone.top/products/src-flashhobby-k2207-5-k2207-5-brushless-dc-motor
 Flash Hobby,K2207.5,2500,36,1.54,,,33.74,677.5,,,https://rcdrone.top/products/src-flashhobby-k2207-5-k2207-5-brushless-dc-motor
 Flash Hobby,K2207.5,2750,36,1.71,,,34.48,537.9,,,https://rcdrone.top/products/src-flashhobby-k2207-5-k2207-5-brushless-dc-motor
 Flash Hobby,King 2207.5,1900,33.6,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=298
+Flywoo,NIN V2 Dave_C Edition 1404,2750,8.7,,,,,,19.4,14.1,https://web.archive.org/web/20210127134837/https://flywoo.net/collections/motors/products/nin-1404-v2-ultralight-fpv-motor
+Flywoo,NIN V2 Dave_C Edition 1404,3750,8.7,,,,,,19.4,14.1,https://web.archive.org/web/20210127134837/https://flywoo.net/collections/motors/products/nin-1404-v2-ultralight-fpv-motor
+Flywoo,NIN V2 Dave_C Edition 1404,4850,8.7,,,,,,19.4,14.1,https://web.archive.org/web/20210127134837/https://flywoo.net/collections/motors/products/nin-1404-v2-ultralight-fpv-motor
+Foxeer,Datura 2306.5,1850,32.0,,,50,,,28.99,30.2,https://www.racedayquads.com/products/foxeer-datura-2306-5-2550kv-motor
+Foxeer,Datura 2306.5,2550,32.0,,,30,,,28.99,30.2,https://www.racedayquads.com/products/foxeer-datura-2306-5-2550kv-motor
 GEPRC,EM2807,1350,57,,,45,47,1080,33,20.1,https://www.rotorama.com/assets/docs/d1cda371e0bf1b739e4627f9f5dc16c8/48653-1/geprc-em2807-1350kv-manual-en.pdf
 GEPRC,SPEEDX2 2207E,1960,34.5,,,69.85,44.57,1104.7,28,19.6,https://www.rotorama.com/assets/docs/e5a6d509715da0cc12c374cfe1e3e1df/50021-1/manual-geprc-speedx2-2207e-1960kv-en.pdf
 GEPRC,SPEEDX2 2407E,1750,39,,,38,,,,30,https://www.rotorama.com/assets/docs/96e9bbb9c0e2cf844e5e717ec22477bd/50029-1/manual-geprc-speedx2-2407e-1750kv-en.pdf
+HGLRC,SPECTER 1804,2450,13.3,,,,,,22.68,13.2,https://www.hglrc.com/products/hglrc-specter-1804-3500kv-brushless-motor
+HGLRC,SPECTER 2306.5,1900,34.2,,,,,,28.97,32.15,https://www.hglrc.com/products/specter-2306-5-1900kv
 Hobbywing,XRotor 2207.5SL,1980,38,3.2,,65,49,1166,28,19.9,https://www.hobbywing.com/uploads/file/20251117/680641bc2747f6eea08e30ddfd08b2db.pdf
 Hobbywing,XRotor 2306 Race Pro,1600,27.5,0.66,11.1,83,25.24,605.76,27.9,17.5,https://www.hobbywing.com/en/products/xrotor-2306-race-pro167
 Hobbywing,XRotor 2306 Race Pro,1750,27.5,0.76,11.1,79.8,26.11,626.64,27.9,17.5,https://www.hobbywing.com/en/products/xrotor-2306-race-pro167
@@ -43,15 +112,27 @@ Hobbywing,XRotor 2405,2250,35.5,1.4,10,47,25,420,30.8,15.9,https://www.hobbywing
 Hobbywing,XRotor 2405,2850,35.5,1.8,10,31,25,420,30.8,15.9,https://www.hobbywing.com/en/products/xrotor-2405182
 Hypetrain,2207,1860,33,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=306
 Hypetrain,Cricket 2306.6,2550,32.2,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=282
+iFlight,R5 2207,1590,33.8,,,95.6,,,28.18,19,https://web.archive.org/web/20250902104900id_/https://shop.iflight.com/image/catalog/Test-Report/R5%202207%202050KV-Data-N.png
+iFlight,R5 2207,2050,33.8,,,56.3,,,28.18,19,https://web.archive.org/web/20250902104900id_/https://shop.iflight.com/image/catalog/Test-Report/R5%202207%202050KV-Data-N.png
 iFlight,VYRO 2208,1950,39,,,67.01,59.50,1428,29,20.5,https://www.rotorama.com/assets/docs/17615c95755876076f7a2626c0abf456/56722-1/iflight-vyro-2208-1950kv-manual-en.pdf
+iFlight,Xing 2205,2450,23.7,,,,,,,,https://shop.iflight.com/xing-2205-fpv-nextgen-motor-black-pro1521
 iFlight,XING 2306,1700,30.45,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=294
 iFlight,Xing 2306,2450,30.9,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=250
+iFlight,Xing 2806.5 Race,1300,54.3,,,72.29,,,35.06,21.3,https://shop.iflight.com/xing-x2806-5-fpv-nextgen-motor-pro1001
+iFlight,Xing 2806.5 Race,1800,54.3,,,48.5,,,35.06,21.3,https://shop.iflight.com/xing-x2806-5-fpv-nextgen-motor-pro1001
 iFlight,XING-E Pro 2207,1800,33.8,,,81.5,35.22,845.3,28.5,33.1,https://www.rotorama.com/assets/docs/4ab75ddabbe2478dd6efc465bf2c7064/46333-1/xing-e-pro-2207-1800kv-manual-en.pdf
 iFlight,XING-E Pro 2207,2450,33.8,,,46.8,42.63,682.1,28.5,33.1,https://www.rotorama.com/assets/docs/8b4a3eccc44b4abd4eb8aeead980b5e8/46329-1/xing-e-pro-2207-2450kv-manual-en.pdf
+iFlight,XING-E Pro 2207,2750,33.8,,,41,,,28.5,19.6,https://shop.iflight.com/xing-e-pro-2207-2-6s-fpv-nextgen-motor-pro874
+iFlight,Xing-E Pro 2306,1700,33.8,,,85.63,,,29.5,32.2,https://shop.iflight.com/XING-E-Pro-2306-4S-6S-FPV-Motor-pro1565
+iFlight,Xing-E Pro 2306,2450,33.8,,,55.6,,,29.5,32.2,https://shop.iflight.com/XING-E-Pro-2306-4S-6S-FPV-Motor-pro1565
+iFlight,XING2 2207,1750,30.5,,,74.23,,,29,19.25,https://shop.iflight.com/XING2-2207-4S-6S-FPV-Motor-Unibell-Black-for-Nazgul-Evoque-F5-pro1610
 iFlight,XING2 2207,1855,31.6,,,50,35.08,841.90,29.08,19.1,https://thingbits.in/products/iflight-xing2-2207-unibell-fpv-brushless-motor
+iFlight,XING2 2207,2750,30.5,,,,,,29,19.25,https://shop.iflight.com/XING2-2207-4S-6S-FPV-Motor-Unibell-Black-for-Nazgul-Evoque-F5-pro1610
 iFlight,XING2 2207,2755,31.6,,,41.5,40.35,645.60,29.08,19.1,https://thingbits.in/products/iflight-xing2-2207-unibell-fpv-brushless-motor
 iFlight,XING2 2306,1755,32.5,,,76.4,36.21,869,30,18.7,https://thingbits.in/products/iflight-xing2-2306-unibell-fpv-brushless-motor
 iFlight,XING2 2306,2555,32.5,,,50,51.3,820.8,30,18.7,https://thingbits.in/products/iflight-xing2-2306-unibell-fpv-brushless-motor
+iFlight,Xing2 2506,1500,38.2,,,74.88,,,31.7,19.6,https://shop.iflight.com/XING2-2506-FPV-Long-Range-Motor-Black-Pro1748
+iFlight,Xing2 2506,1850,38.2,,,47.6,,,31.7,19.6,https://shop.iflight.com/XING2-2506-FPV-Long-Range-Motor-Black-Pro1748
 KDE Direct,KDE2315XF-885,885,75,0.5,10,127,24,355,28.3,28.5,https://www.kdedirect.com/products/kde2315xf-885
 KDE Direct,KDE2315XF-965,965,75,0.5,10,102,26,385,28.3,28.5,https://www.kdedirect.com/products/kde2315xf-965
 KDE Direct,KDE2814XF-515,515,125,0.3,10,130,24,535,35.5,31.7,https://www.kdedirect.com/products/kde2814xf-515
@@ -75,7 +156,27 @@ RCINPower,AOS Supernova 2207,1980,31,1.1,10,45,61,1456,27.6,19.5,https://www.rot
 RCINPower,EX2306 Plus,1800,34,1.15,10,78,40,900,28.69,32.05,https://www.rotorama.com/assets/docs/46288acc249a75fa14be8147717e170f/50472-1/manual-ex2306plus-1800kv-en.pdf
 RCINPower,GTS V2 2207+,1850,31.9,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=278
 RCINPower,GTS V3 1404.6 Plus,2850,9,0.42,10,280,19.2,461,18.2,13.1,https://www.rotorama.com/assets/docs/ff2e4e0411088df5ba916e0f3952cbb1/50415-1/rcinpower-gts-v3-1404.6-plus-2850kv-manual-en.pdf
+RCINPower,GTS V4 2207,1960,29.9,,,58,,,27.3,30.3,https://www.racedayquads.com/products/rcinpower-gts-v4-2207-2040kv-motor-silver-pink
 RCINPower,GTS V4 2207,2040,29.9,1.1,10,56,54,1300,27.3,30.3,https://www.rotorama.com/assets/docs/37dbcfe871a7dce9369efdc4c0e4a428/47159-1/rcinpower-gts-v4-2207-2040kv-manual-en.pdf
+RCINPower,GTS-V3 2104 Light,1800,15.9,,,210,,,25.35,13.8,https://www.rcinpower.com/G-SERIES/52.html
+RCINPower,GTS-V3 2104 Light,3000,15.9,,,110,,,25.35,13.8,https://www.rcinpower.com/G-SERIES/52.html
+RCINPower,GTS-V3 2105 Plus,1850,20.0,,,160,,,25.53,15.2,https://www.rcinpower.com/G-SERIES/53.html
+RCINPower,GTS-V3 2105 Plus,2950,20.0,,,60,,,25.53,15.2,https://www.rcinpower.com/G-SERIES/53.html
+RCINPower,GTS-V3 2105 Plus,3600,20.0,,,45,,,25.53,15.2,https://www.rcinpower.com/G-SERIES/53.html
+RCINPower,SmooX Plus 1507,2680,16.8,,,113,,,20.7,28.2,https://www.rcinpower.com/G-SERIES/34.html
+RCINPower,SmooX Plus 1507,3800,16.8,,,65,,,20.7,28.2,https://www.rcinpower.com/G-SERIES/34.html
+RCINPower,SmooX Plus 1507,4200,16.8,,,59,,,20.7,28.2,https://www.rcinpower.com/G-SERIES/34.html
+RCINPower,Vanover 2207 V3,1920,31.0,,,50,,,28.1,18.8,https://www.racedayquads.com/products/rcinpower-vanover-2207-v3-motor
+RCINPower,Vanover 2207 V3,2060,31.0,,,46,,,28.1,18.8,https://www.racedayquads.com/products/rcinpower-vanover-2207-v3-motor
+RCINPower,Wasp Major 22.6-6.5 2206.5,1860,30.5,,,64,,,28.49,30.6,https://www.rcinpower.com/G-SERIES/40.html
+RCINPower,Wasp Major 22.6-6.5 2206.5,2020,30.5,,,49,,,28.49,30.6,https://www.rcinpower.com/G-SERIES/40.html
+RCINPower,Wasp Major 22.6-6.5 2206.5,2420,30.5,,,34,,,28.49,30.6,https://www.rcinpower.com/G-SERIES/40.html
+RCINPower,Wasp Major V2 King 2206.6,1980,29.5,,,56,,,27.6,18.1,https://www.rcinpower.com/G-SERIES/67.html
+RCINPower,Wasp Major V2 King 2206.6,2100,29.5,,,52,,,27.6,18.1,https://www.rcinpower.com/G-SERIES/67.html
+RCINPower,Wasp Major V2 King 2206.6,2160,29.5,,,48,,,27.6,18.1,https://www.rcinpower.com/G-SERIES/67.html
+RDQ,Badass 2 - 2207.5,1400,37.0,,,,,,28.5,19.7,https://www.racedayquads.com/products/rdq-badass-2-2207-5-motor-1400kv-1900kv-2400kv
+RDQ,Badass 2 - 2207.5,1900,37.0,,,,,,28.5,19.7,https://www.racedayquads.com/products/rdq-badass-2-2207-5-motor-1400kv-1900kv-2400kv
+RDQ,Badass 2 - 2207.5,2400,37.0,,,,,,28.5,19.7,https://www.racedayquads.com/products/rdq-badass-2-2207-5-motor-1400kv-1900kv-2400kv
 SunnySky,A2212,980,56,0.7,10,123,20,330,27.5,40,https://sunnyskyusa.com/products/a2212
 SunnySky,M8,170,230,1.0,10,79,35,875,86.8,23.9,https://sunnyskyusa.com/products/sunnysky-m8-motors
 SunnySky,M8,200,232,1.1,10,55,40,1000,86.8,23.9,https://sunnyskyusa.com/products/sunnysky-m8-motors
@@ -97,13 +198,13 @@ SunnySky,V4014,330,166,0.7,10,104,30,750,44.7,30.5,https://sunnyskyusa.com/produ
 SunnySky,V4014,400,166,1.0,10,83,35,875,44.7,30.5,https://sunnyskyusa.com/products/sunnysky-v4014-motors
 SunnySky,V5208,340,175,0.8,10,78,35,880,59,23,https://sunnyskyusa.com/products/sunnysky-v5208-motors
 SunnySky,V5210,300,200,0.9,10,76,44,1100,59,25,https://sunnyskyusa.com/products/sunnysky-v5210-motor
-SunnySky,X2216,1100,69,0.8,10,54,34,480,27.7,34,https://sunnyskyusa.com/products/sunnysky-x2216
-SunnySky,X2216,1250,69,1,10,45,40,600,27.7,34,https://sunnyskyusa.com/products/sunnysky-x2216
 SunnySky,X2216,880,67.5,0.5,10,89,32,450,27.7,34,https://sunnyskyusa.com/products/sunnysky-x2216
 SunnySky,X2216,950,69,0.7,10,73.6,32,450,27.7,34,https://sunnyskyusa.com/products/sunnysky-x2216
+SunnySky,X2216,1100,69,0.8,10,54,34,480,27.7,34,https://sunnyskyusa.com/products/sunnysky-x2216
+SunnySky,X2216,1250,69,1,10,45,40,600,27.7,34,https://sunnyskyusa.com/products/sunnysky-x2216
 SunnySky,X2220,980,85,0.7,10,51,38,638,27.7,38,https://sunnyskyusa.com/products/sunnysky-x2220
-SunnySky,X2814 V3,1000,113,1.3,10,35.5,55,750,35,36,https://sunnyskyusa.com/products/sunnysky-x2814
 SunnySky,X2814 V3,900,108,1.2,10,33.6,50,680,35,36,https://sunnyskyusa.com/products/sunnysky-x2814
+SunnySky,X2814 V3,1000,113,1.3,10,35.5,55,750,35,36,https://sunnyskyusa.com/products/sunnysky-x2814
 SunnySky,X2820,860,143,1.3,10,25.8,65,960,35,42,https://sunnyskyusa.com/products/sunnysky-x2820
 SunnySky,X3120,585,159,1.0,10,43.5,65,1625,37.7,42,https://sunnyskyusa.com/products/sunnysky-x3120
 SunnySky,X3120,875,157,1.6,10,20,70,1050,37.7,42,https://sunnyskyusa.com/products/sunnysky-x3120
@@ -115,28 +216,32 @@ T-Motor,AS2304 Short Shaft,1800,20,0.5,,138,16,168,,,https://www.ligpower.com/pr
 T-Motor,AS2306 Short Shaft,1500,27.6,0.7,,96.5,16,170,,,https://www.ligpower.com/product/as2306-kv1500-motor.html
 T-Motor,AT2308 Long Shaft,1450,47,0.8,,90,23,250,,,https://www.ligpower.com/product/at2308-long-shaft-fixed-wing-motor.html
 T-Motor,AT2312 Long Shaft,1150,60,0.85,,75,25,350,,,https://www.ligpower.com/product/at2312-long-shaft-fixed-wing-motor.html
-T-Motor,AT2317 Long Shaft,1250,79,1.3,,52,40,,,,https://www.ligpower.com/product/at2317-long-shaft-fixed-wing-motor.html
 T-Motor,AT2317 Long Shaft,880,79,0.9,,82,25,,,,https://www.ligpower.com/product/at2317-long-shaft-fixed-wing-motor.html
-T-Motor,AT2321 Long Shaft,1250,94,1.8,,38,45,700,,,https://www.ligpower.com/product/at2321-long-shaft-fixed-wing-bldc-motor.html
+T-Motor,AT2317 Long Shaft,1250,79,1.3,,52,40,,,,https://www.ligpower.com/product/at2317-long-shaft-fixed-wing-motor.html
 T-Motor,AT2321 Long Shaft,950,93,1.2,,65,30,450,,,https://www.ligpower.com/product/at2321-long-shaft-fixed-wing-bldc-motor.html
-T-Motor,AT2814 Long Shaft,1050,107,1.5,,35,50,700,,,https://www.ligpower.com/product/at2814-long-shaft-fixed-wing-motor.html
+T-Motor,AT2321 Long Shaft,1250,94,1.8,,38,45,700,,,https://www.ligpower.com/product/at2321-long-shaft-fixed-wing-bldc-motor.html
 T-Motor,AT2814 Long Shaft,900,108,1.2,,82,45,650,,,https://www.ligpower.com/product/at2814-long-shaft-fixed-wing-motor.html
-T-Motor,AT2820 Long Shaft,1050,139,2.0,,28,65,900,,,https://www.ligpower.com/product/at2820-long-shaft-fixed-wing-motor.html
+T-Motor,AT2814 Long Shaft,1050,107,1.5,,35,50,700,,,https://www.ligpower.com/product/at2814-long-shaft-fixed-wing-motor.html
 T-Motor,AT2820 Long Shaft,880,139,1.6,,39,45,700,,,https://www.ligpower.com/product/at2820-long-shaft-fixed-wing-motor.html
+T-Motor,AT2820 Long Shaft,1050,139,2.0,,28,65,900,,,https://www.ligpower.com/product/at2820-long-shaft-fixed-wing-motor.html
 T-Motor,AT2826 Long Shaft,900,175,2.2,,24,57,820,,,https://www.ligpower.com/product/at2826-long-shaft-fixed-wing-motor.html
 T-Motor,AT3520 Long Shaft,550,218,1.1,,31,50,1100,,,https://www.ligpower.com/product/at3520-long-shaft-fixed-wing-motor.html
 T-Motor,AT4120 Long Shaft,500,305,2.0,,21,75,1700,,,https://www.ligpower.com/product/at4120-long-shaft-fixed-wing-motor.html
 T-Motor,AT4120 Long Shaft,560,300,2.4,,16,80,1800,,,https://www.ligpower.com/product/at4120-long-shaft-fixed-wing-motor.html
 T-Motor,AT4130 Long Shaft,450,408,2.5,,16.8,75,1800,,,https://www.ligpower.com/product/at4130-long-shaft-fixed-wing-motor.html
-T-Motor,CINE66,1155,76.7,1.41,10,47,54.5,1320,34.4,39.95,https://www.ligpower.com/product/cine66-fpv-motor.html
 T-Motor,CINE66,925,76.4,1.05,10,69,50.5,1237,34.4,39.95,https://www.ligpower.com/product/cine66-fpv-motor.html
+T-Motor,CINE66,1155,76.7,1.41,10,47,54.5,1320,34.4,39.95,https://www.ligpower.com/product/cine66-fpv-motor.html
 T-Motor,F100,1100,67,0.98,10,61,45.59,1176,33.4,38.05,https://www.ligpower.com/product/f100-fpv-motor.html
 T-Motor,F100,1350,66.5,1.5,10,42,61.65,1237,33.4,38.05,https://www.ligpower.com/product/f100-fpv-motor.html
+T-Motor,F1203,7000,5.25,,,198,,,15.5,14.05,https://www.tmotorhobby.com/goods-1156.html
+T-Motor,F1204,6500,6.1,,,140,,,15.5,15.6,https://www.tmotorhobby.com/goods-1119.html
 T-Motor,F1404,2900,9.34,0.4,10,310,10.45,262,17.9,16.6,https://www.ligpower.com/product/f1404-fpv-motor.html
 T-Motor,F1404,3800,9.34,0.5,10,195,19,304,17.9,16.6,https://www.ligpower.com/product/f1404-fpv-motor.html
 T-Motor,F1404,4600,9.34,0.6,10,138,20,316,17.9,16.6,https://www.ligpower.com/product/f1404-fpv-motor.html
 T-Motor,F1408 II,2800,14.9,0.62,10,141,15.3,385,17.9,20.2,https://www.ligpower.com/product/f1408-2-fpv-motor.html
 T-Motor,F1408 II,3950,14.95,0.86,10,88,22.4,371,17.9,20.2,https://www.ligpower.com/product/f1408-2-fpv-motor.html
+T-Motor,F1507,2700,15.0,,,131,,,18.9,29.7,https://www.tmotorhobby.com/goods-923.html
+T-Motor,F1507,3800,15.0,,,81,,,18.9,29.7,https://www.tmotorhobby.com/goods-923.html
 T-Motor,F2004,1700,16.4,0.38,10,221,21.2,503,24.3,17.25,https://www.ligpower.com/product/f2004-fpv-motor.html
 T-Motor,F2004,3000,16.4,0.88,10,90,30.1,460,24.3,17.25,https://www.ligpower.com/product/f2004-fpv-motor.html
 T-Motor,F2203.5,1500,19.7,0.3,10,235,19.5,462,26.8,26.45,https://www.ligpower.com/product/f2203_5-fpv-motor.html
@@ -149,6 +254,9 @@ T-Motor,F40 PRO IV,2400,30.6,1.6,10,45,42.9,666,27.9,29.8,https://www.ligpower.c
 T-Motor,F40 PRO V,1950,34.5,1.49,10,,55.5,1354,,,https://www.ligpower.com/product/f40pro-5-fpv-motor.html
 T-Motor,F40 PRO V,2150,33.7,1.55,10,,65.6,1591,,,https://www.ligpower.com/product/f40pro-5-fpv-motor.html
 T-Motor,F60 Pro II 2207,1750,32.8,,,,,,,,https://www.miniquadtestbench.com/assets/components/motordata/motorinfo.php?uid=242
+T-Motor,F60 Pro IV V2 2207.5,1750,35.8,,,,,,26.8,32.7,https://www.tmotorhobby.com/goods-960.html
+T-Motor,F60 Pro IV V2 2207.5,1950,35.8,,,,,,26.8,32.7,https://www.tmotorhobby.com/goods-960.html
+T-Motor,F60 Pro IV V2 2207.5,2550,35.8,,,,,,26.8,32.7,https://www.tmotorhobby.com/goods-960.html
 T-Motor,F60 PRO V,1750,34.3,1.0,10,,40.5,1003,,,https://www.ligpower.com/product/f60prov-fpv-motor.html
 T-Motor,F60 PRO V,1950,33.9,1.1,10,,49.3,1216,,,https://www.ligpower.com/product/f60prov-fpv-motor.html
 T-Motor,F60 PRO V,2020,33.8,1.25,10,,52.7,1297,,,https://www.ligpower.com/product/f60prov-fpv-motor.html
@@ -163,6 +271,7 @@ T-Motor,F80 PRO,2500,39.7,2.5,10,32,47.6,706,29,33.6,https://www.ligpower.com/pr
 T-Motor,F90,1300,46.6,0.95,10,76,45.1,1059,33.4,34.7,https://www.ligpower.com/product/f90-fpv-motor.html
 T-Motor,F90,1500,46.7,1.2,10,62,47.4,1089,33.4,34.7,https://www.ligpower.com/product/f90-fpv-motor.html
 T-Motor,IT'S 2208,1500,34.4,1.34,10,,46.7,1144,,,https://www.ligpower.com/goods-1351-T-HOBBY+ITS+2208+FPV+Freestyle+Motor+.html
+T-Motor,IT'S 2306.5,1750,33.4,,,,,,,,https://www.tmotorhobby.com/goods-1361.html
 T-Motor,MN2212 V2.0,920,65,0.5,,142,15,220,,,https://www.ligpower.com/product/mn2212-v2-motor-navigator-type.html
 T-Motor,MN2806,400,46,0.2,,645,9.4,216,35,26,https://www.ligpower.com/product/mn2806-motor-antigravity-type.html
 T-Motor,MN2806,650,46,0.2,,275,12.3,187,35,26,https://www.ligpower.com/product/mn2806-motor-antigravity-type.html
@@ -211,8 +320,11 @@ T-Motor,P2306 V3,1750,32,0.85,10,,34.8,864,,,https://www.ligpower.com/product/p2
 T-Motor,P2306 V3,1950,32,1.2,10,,40.4,1000,,,https://www.ligpower.com/product/p2306-v3-fpv-motor.html
 T-Motor,P2306 V3,2550,32,1.95,10,,38.8,634,,,https://www.ligpower.com/product/p2306-v3-fpv-motor.html
 T-Motor,P2406 V4 (PV4 juicy),2060,36,1.9,10,45,48,1116,30.2,31,https://www.ligpower.com/product/p2406-fpv-freestyle-motor.html
-T-Motor,U12 II,120,778,1.5,,22,95,4560,,,https://www.ligpower.com/product/u12-v2-kv60-u-efficiency.html
+T-Motor,Pacer 2505 - Pale Rose,1850,31.25,,,69,,,30.4,28.8,https://www.tmotorhobby.com/goods-1171.html
+T-Motor,Slatts 2306.3,1700,33.8,,,,,,,,https://www.tmotorhobby.com/goods-1196.html
+T-Motor,Slatts 2306.3,2500,33.8,,,,,,,,https://www.tmotorhobby.com/goods-1196.html
 T-Motor,U12 II,60,803,1.7,,75,41,4000,,,https://www.ligpower.com/product/u12-v2-kv60-u-efficiency.html
+T-Motor,U12 II,120,778,1.5,,22,95,4560,,,https://www.ligpower.com/product/u12-v2-kv60-u-efficiency.html
 T-Motor,U7 V2.0,280,317,0.5,,71,35,800,,,https://www.ligpower.com/product/u7-v2-motor-u-power.html
 T-Motor,U7 V2.0,420,296,0.9,,33,40,1180,,,https://www.ligpower.com/product/u7-v2-motor-u-power.html
 T-Motor,U7 V2.0,490,299,1.1,,21,44,1300,,,https://www.ligpower.com/product/u7-v2-motor-u-power.html
@@ -238,6 +350,39 @@ T-Motor,V2306.5 V2,1950,33.2,1.28,10,67,,,28.6,30.45,https://www.ligpower.com/pr
 T-Motor,V2306.5 V2,2550,33.8,1.72,10,47,,,28.6,30.45,https://www.ligpower.com/product/v2306_5-v2-fpv-motor.html
 T-Motor,V2307 V2,1950,35.1,1.35,10,67,,,28.6,30.95,https://www.ligpower.com/product/v2307-v2-fpv-motor.html
 T-Motor,V2307 V2,2550,35.5,2.1,10,41.5,,,28.6,30.95,https://www.ligpower.com/product/v2307-v2-fpv-motor.html
-T-Motor,V2812,1155,78,1.52,10,,63.1,1520.6,,,https://www.ligpower.com/product/v2812-fpv-motor.html
+T-Motor,V2808,1300,61.1,,,,,,33.4,37,https://www.tmotorhobby.com/goods-1199.html
+T-Motor,V2808,1500,61.1,,,,,,33.4,37,https://www.tmotorhobby.com/goods-1199.html
+T-Motor,V2808,1950,61.1,,,,,,33.4,37,https://www.tmotorhobby.com/goods-1199.html
 T-Motor,V2812,925,78.6,1.16,10,,41.4,1013.3,,,https://www.ligpower.com/product/v2812-fpv-motor.html
+T-Motor,V2812,1155,78,1.52,10,,63.1,1520.6,,,https://www.ligpower.com/product/v2812-fpv-motor.html
+T-Motor,V3115 3115,400,113.4,,,145.38,,,37.2,51.1,https://www.tmotorhobby.com/goods-1330.html
+T-Motor,V3115 3115,640,113.4,,,67.13,,,37.2,51.1,https://www.tmotorhobby.com/goods-1330.html
+T-Motor,V3115 3115,900,113.4,,,38.08,,,37.2,51.1,https://www.tmotorhobby.com/goods-1330.html
+T-Motor,V3115 3115,1050,113.4,,,33.84,,,37.2,51.1,https://www.tmotorhobby.com/goods-1330.html
 T-Motor,V605,210,385,1.6,,48,70,3200,68.8,39.9,https://www.ligpower.com/product/v605-vtol-motor.html
+T-Motor,VELOX V2 2207.5 - Royal,1750,34.6,,,74,,,27.6,31.45,https://www.tmotorhobby.com/goods-1108.html
+T-Motor,VELOX V2 2207.5 - Royal,1950,34.6,,,53.5,,,27.6,31.45,https://www.tmotorhobby.com/goods-1108.html
+T-Motor,VELOX V2 2207.5 - Royal,2550,34.6,,,41,,,27.6,31.45,https://www.tmotorhobby.com/goods-1108.html
+T-Motor,VELOX V2 2208,1750,36.9,,,65,,,27.6,31.95,https://www.tmotorhobby.com/goods-1109.html
+T-Motor,VELOX V2 2208,1950,36.9,,,52,,,27.6,31.95,https://www.tmotorhobby.com/goods-1109.html
+T-Motor,VELOX V2 2208,2450,36.9,,,41,,,27.6,31.95,https://www.tmotorhobby.com/goods-1109.html
+T-Motor,Velox V2 V2306.5,1950,33.2,,,67,,,28.6,30.45,https://www.tmotorhobby.com/goods-1110.html
+T-Motor,Velox V2 V2306.5,2550,33.2,,,47,,,28.6,30.45,https://www.tmotorhobby.com/goods-1110.html
+VCI Hobby,2207 LT - (Fire),2160,30.0,,,60,,,26,31.4,https://vcihobby.com/sys-pd/246.html
+VCI Hobby,2808,1350,72.4,,,60,,,37,41.9,https://vcihobby.com/sys-pd/166.html
+VCI Hobby,2808,1550,72.4,,,,,,37,41.9,https://vcihobby.com/sys-pd/166.html
+VCI Hobby,ARES 2808,1350,66.0,,,60,,,34.5,40,https://vcihobby.com/sys-pd/247.html
+VCI Hobby,Spark 1404,2750,10.1,,,,,,19,16.4,https://vcihobby.com/sys-pd/73.html
+VCI Hobby,Spark 1404,4000,10.1,,,,,,19,16.4,https://vcihobby.com/sys-pd/73.html
+VCI Hobby,Spark 1605,2050,12.7,,,,,,20.6,17.4,https://vcihobby.com/sys-pd/46.html
+VCI Hobby,Spark 1605,3350,12.7,,,,,,20.6,17.4,https://vcihobby.com/sys-pd/46.html
+VCI Hobby,Spark 2006,1850,21.4,,,,,,24.6,19.7,https://vcihobby.com/sys-pd/53.html
+VCI Hobby,Spark 2208,1950,36.3,,,,,,27,34.2,https://vcihobby.com/sys-pd/71.html
+VCI Hobby,Spark 2208,2450,36.3,,,,,,27,34.2,https://vcihobby.com/sys-pd/71.html
+VCI Hobby,Spark 2406,1850,33.7,,,,,,28.8,32.3,https://vcihobby.com/sys-pd/80.html
+VCI Hobby,VCI Spark 2207 Pro,1950,33.3,,,,,,27,31.4,https://vcihobby.com/sys-pd/178.html
+VCI Hobby,VCI Spark 2207 Pro,2050,33.3,,,,,,27,31.4,https://vcihobby.com/sys-pd/178.html
+VCI Hobby,VCI Spark 2207 Pro,2100,33.3,,,,,,27,31.4,https://vcihobby.com/sys-pd/178.html
+VCI Hobby,Yuki Savage 2207,2120,31.0,,,,,,26.4,31.4,https://vcihobby.com/sys-pd/257.html
+VCI Hobby,Yuki Savage 2207,2160,31.0,,,,,,26.4,31.4,https://vcihobby.com/sys-pd/257.html
+XILO,Stealth 1404,4500,9.2,,,,,,18.6,13.2,https://www.racedayquads.com/products/xilo-stealth-1404-motor-4500kv
