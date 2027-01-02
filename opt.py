@@ -106,8 +106,11 @@ from attitude import best_attitude
 # (thrust_model.py); propulsion.esc_confidence says in how many % of the cases the ESC must be big enough.
 #
 # Version 3.12 (Jan 2027): propulsion.known_tests: one or two full-throttle tests of your own motor, with any propeller, correct the estimate.
+#
+# Version 3.13 (Jan 2027): 1609 real tests to learn from instead of 1032, and the power at light load (20% of the full thrust) is learned too;
+# before, it was about 20% too low there for 5-inch propellers, so flight times were too long.
 
-VERSION = "3.12"
+VERSION = "3.13"
 
 DEFAULT_CONFIG = {
     "goal": {                             # the ONE thing the search maximizes; everything else is a must-have

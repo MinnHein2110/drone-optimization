@@ -1,3 +1,18 @@
+# opt.py 3.13: more real tests, and the power at light load is learned too (Jan 2027)
+
+- **1609 tests and 582 motors** to learn from (1032 and 385 before), each with its link. New: Cobra and Scorpion motors, an independent bench (StrawsonDesign, MIT), more maker tables from
+  ligpower.com and rotorama.com, and all throttle steps of the BrotherHobby LPD 2306.5 (2000KV and 2450KV) with an HQ 5.1x4.1x3. The 3.12 locked-away maker tests are learned from now.
+- **A fault the new tests showed: power at light load was too low.** Below 40% thrust the curve came from one learned point; at 20% thrust, where a drone with 1.3 x to spare at the worst
+  angle hovers, 5-inch estimates were 22% too low in the middle. The power at 20% thrust is now learned like the others: 4% too low (motor family hidden).
+- **New locked-away tests** (`data/unseen_tests.csv`, 187 tests, 18 motor families the data did not have): full-throttle thrust nine of ten within 26% (3.12: 43%), amps 31% (43%), power at 40%
+  thrust 21% (40%). For 5-inch propellers on 6S full throttle is as good as before, not better.
+- Tests of a bench that is not the maker's count as that bench (note "bench: NAME"). Motor families are read from the name as printed, so "XING2 2207" is a 2207. The volts of a rated battery come
+  from the middle maker, not the middle test, so one maker with many tests does not move them.
+- No thrust table of a 3D propeller was found. The 513D quadcopter used 14 to 26% more power in hover than estimated (3.12: 6 to 15%): that motor's estimate went down.
+- `examples/my_drone.yaml`: same battery, 7.8 minutes before a search (8.1), full throttle on a full battery 39 A, ESC 60 A as before.
+
+Estimated thrust tables change a little; a typed table or a pair that was tested gives the same as in 3.12 apart from the ESC margin.
+
 # opt.py 3.12: known tests of your own motor correct the estimate (Jan 2027)
 
 - **`propulsion.known_tests`** (and `thrust.py --known`): type one or two full-throttle tests of your motor with any propeller, "HQ 5x4.3x3, 23.5 V, 1800 g, 46 A".

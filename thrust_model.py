@@ -1,12 +1,12 @@
 """
-What thrust.py knows about motors and propellers, learned from the real tests in data/ (version 3.11).  No size, maker or load gets a
+What thrust.py knows about motors and propellers, learned from the real tests in data/ (version 3.11, light load since 3.13).  No size, maker or load gets a
 rule of its own, and no error, margin or correction is typed in: all of them follow from data/motor_tests.csv and data/motor_specs.csv.
 
 1. PHYSICS for every pair:  volts = rpm / KV' + R' x amps,  amps = no-load + torque x KV',  torque and thrust ~ rpm^2.  Ten numbers,
    the same for all motors, are fitted to all tests: how thrust and torque of a propeller follow from its diameter, pitch and blades, the
    KV under load (KV' / printed KV) and how much larger the resistance is under load than the printed cold one (hot copper, ESC, wires,
    iron).  That last one is what slows an overloaded motor down.
-2. CORRECTION learned from what the physics misses, for thrust, watts, rpm at full throttle and watts at PART of the full thrust.  It is a
+2. CORRECTION learned from what the physics misses, for thrust, watts, rpm at full throttle and watts at 40% and 20% of the full thrust.  It is a
    Gaussian process: a test counts more the more it is like the pair in question (diameter, pitch, blades, KV, volts, weight, load: how
    much each matters is learned too), and the same motor, maker, propeller or test bench counts extra.  A motor that was tested with
    another propeller therefore needs no special case.
@@ -15,8 +15,9 @@ rule of its own, and no error, margin or correction is typed in: all of them fol
 4. KNOWN TESTS (version 3.12): what the printed data cannot show is mostly the same for all propellers on one motor.  So the error of
    the estimate at a test of this motor says what to correct at another propeller.  Counted apart, with one test of each hidden motor given.
 
-Learning takes about a minute.  The result is kept in data/thrust_model.json and made again when a data file changes.
+Learning takes a few minutes.  The result is kept in data/thrust_model.json and made again when a data file changes.
 """
+import copy
 import hashlib
 import json
 import math
@@ -28,18 +29,24 @@ from scipy.linalg import cho_factor, cho_solve, cholesky
 from scipy.optimize import least_squares, minimize
 
 INCH, RHO0 = 0.0254, 1.225
-PART = 0.4                          # part throttle is learned at this share of the full thrust (about hover)
-TARGETS = ("thrust", "watts", "rpm", "part")
+PART, LIGHT = 0.4, 0.2              # the watts below full throttle are learned at these shares of the full thrust
+TARGETS = ("thrust", "watts", "rpm", "part", "light")
 ALIKE = ("motor and KV", "motor", "maker", "test bench", "propeller")
 FOLDS = 8
 LEVELS = (0.5, 1, 2, 5, 10, 25, 50, 75, 90, 95, 98, 99, 99.5)          # percentiles kept of the errors that were counted
-FORMAT = 2                          # raise when the method changes: the kept result is then made again
+FORMAT = 3                          # raise when the method changes: the kept result is then made again
 
 
-def family(maker, model):
+def family(t):
     """Motors that share a stator size are often the same motor with other paint: they are hidden together."""
-    m = re.search(r"(?<!\d)(\d{4}(?:\.\d)?)(?!\d)", model)
-    return f"{maker}|{m.group(1) if m else model}"
+    m = re.search(r"(?<!\d)(\d{4}(?:\.\d)?)(?!\d|KV)", t.motor_name)
+    return f"{t.mkey[0]}|{m.group(1) if m else t.mkey[1]}"
+
+
+def bench(t):
+    """Who measured: a note that starts with 'bench: NAME' says it, otherwise the maker of the motor did."""
+    m = re.match(r"bench: ([^;]+)", t.note or "")
+    return m.group(1).strip() if m else t.mkey[0] if "miniquadtestbench" not in t.source else t.source.split("/")[2]
 
 
 def physics(c, x):
@@ -137,9 +144,10 @@ class Model:
         const = [self.constants(t.kv, self.mass(t), specs.get((*t.mkey, t.kv))) for t in ts]
         self.c = dict(d=col(lambda t: t.d * INCH), p=col(lambda t: t.p / t.d), blades=col(lambda t: t.blades), kv=col(lambda t: t.kv), volts=col(lambda t: t.volts[-1]),
                       mass=col(self.mass), rho=col(lambda t: t.rho), R=np.array([c[0] for c in const]), I0=np.array([c[1] for c in const]))
-        self.real = dict(thrust=col(lambda t: t.thrust[-1]), watts=col(lambda t: t.watts[-1]), rpm=col(lambda t: t.rpm[-1]), part=col(part_watts))
+        self.real = dict(thrust=col(lambda t: t.thrust[-1]), watts=col(lambda t: t.watts[-1]), rpm=col(lambda t: t.rpm[-1]),
+                         part=col(part_watts), light=col(lambda t: part_watts(t, LIGHT)))
         self.names = {}
-        self.groups = np.array([self.group(t.mkey, t.kv, (t.mkey[0] if "miniquadtestbench" not in t.source else t.source.split("/")[2]),
+        self.groups = np.array([self.group(t.mkey, t.kv, bench(t),
                                            (*t.pkey[:1], *t.pkey[2:]) if t.pkey[0] else t, add=True) for t in ts])
         self.x = np.array(kept["physics"]) if kept else self._fit_physics()
         raw, base = self._inputs(self.c)
@@ -154,8 +162,9 @@ class Model:
         for p in self.gp.values():
             p.use()
         cells = np.round(self.c["volts"] / 3.95)
-        self.volts_per_rated = float(np.median(self.c["volts"] / (3.7 * cells)))          # full-throttle volts of a test / rated volts
-        self.thrust_bend, self.bend_range = self._bend()
+        share, makers = self.c["volts"] / (3.7 * cells), np.array([t.mkey[0] for t in ts])
+        self.volts_per_rated = float(np.median([np.median(share[makers == m]) for m in sorted(set(makers))]))     # full-throttle volts of a test / rated volts
+        self.thrust_bend, self.bend_range = self._bend()                                  # bend_range: of part and of light
 
     # -- inputs ------------------------------------------------------------------------------------------------------------------------
     def mass(self, t):
@@ -191,7 +200,7 @@ class Model:
     def _inputs(self, c):
         rpm, thrust, watts, lost = physics(c, self.x)
         X = np.log(np.array([c["d"], c["p"], c["blades"], c["kv"], c["volts"], c["mass"], lost, watts / c["mass"]])).T
-        return X, dict(thrust=thrust, watts=watts, rpm=rpm, part=watts * PART ** self.power_law)
+        return X, dict(thrust=thrust, watts=watts, rpm=rpm, part=watts * PART ** self.power_law, light=watts * LIGHT ** self.power_law)
 
     # -- learning ----------------------------------------------------------------------------------------------------------------------
     power_law = 1.5                 # watts ~ thrust^1.5 of an ideal propeller; the difference is learned
@@ -221,11 +230,11 @@ class Model:
         full = np.array(every)[:, np.all(np.isfinite(every), axis=0)]
         out["together"] = (full @ full.T / full.shape[1]).tolist()          # how the errors of the targets go together
         self.counted = out
-        out["one known"] = {k: count(*v) for k, v in self.hidden_known(1).items()}
+        out["one known"] = {k: count(*(v if np.isfinite(v[0]).any() else self.hidden(k))) for k, v in self.hidden_known(1).items()}
         return out
 
     def folds(self):
-        return np.array([int(hashlib.md5(family(*t.mkey).encode()).hexdigest(), 16) % FOLDS for t in self.tests])
+        return np.array([int(hashlib.md5(family(t).encode()).hexdigest(), 16) % FOLDS for t in self.tests])
 
     def hidden_known(self, n):
         """The same when n full-throttle tests (thrust and watts) of that motor with other propellers are known: {target: (error, uncertainty)}"""
@@ -275,7 +284,7 @@ class Model:
         return self.gp[k].use().without_each()
 
     def _bend(self):
-        """Thrust ~ rpm^(2 + a) below full throttle: the middle a of all tests; and the usual range of b (see torque_bend)."""
+        """Thrust ~ rpm^(2 + a) below full throttle: the middle a of all tests; and the usual ranges of b (see torque_bend) at PART and LIGHT."""
         a = []
         for t in self.tests:
             use = np.isfinite(t.rpm) & (t.thrust > 0.1 * t.thrust[-1])
@@ -285,13 +294,13 @@ class Model:
         c, r, ran = self.c, self.real, np.isfinite(self.real["rpm"] * self.real["part"])
         R = math.exp(self.x[9]) * c["R"]
         kv = r["rpm"] / (c["volts"] - R * r["watts"] / c["volts"])
-        b = self.torque_bend(r["rpm"], r["watts"] / c["volts"], r["part"], kv, R, c["I0"], a)[ran]
-        return a, tuple(np.nanpercentile(b, [5, 95]))
+        b = [self.torque_bend(r["rpm"], r["watts"] / c["volts"], r[k], kv, R, c["I0"], a, s)[ran] for k, s in (("part", PART), ("light", LIGHT))]
+        return a, tuple(np.nanpercentile(x, [5, 95]) for x in b)
 
     @staticmethod
-    def torque_bend(rpm, amps, part, kv, R, I0, a):
-        """Torque below full throttle = full torque x (b + (1 - b) share of rpm ^ 2): the b that gives the watts at PART of the thrust."""
-        share = PART ** (1.0 / (2.0 + a))
+    def torque_bend(rpm, amps, part, kv, R, I0, a, of=PART):
+        """Torque below full throttle = full torque x (b + (1 - b) share of rpm ^ 2): the b that gives the watts `part` at this share of the thrust."""
+        share = of ** (1.0 / (2.0 + a))
         e = share * rpm / kv
         i = (np.sqrt(e * e + 4.0 * R * part) - e) / (2.0 * R)
         return ((i - I0) / (amps - I0) - share ** 2) / (1.0 - share ** 2)
@@ -332,9 +341,7 @@ class Model:
                 var -= extra[0, 0]                   # not in the number: the report says it in words
             alone = V[0, 0] - extra[0, 0]
             if mine.any():
-                p = self.gp[k]
-                alone = p.use(~mine).joint(((X - self.mid) / self.wide)[:1], g[:1])[1][0, 0]
-                p.use()
+                alone = copy.copy(self.gp[k]).use(~mine).joint(((X - self.mid) / self.wide)[:1], g[:1])[1][0, 0]
             out[k] = (float(base[k][0] * math.exp(m[0] + shift)), (math.sqrt(max(var, 0.0)) if known or mine.any() else None, math.sqrt(alone)))
         return out
 
@@ -378,9 +385,9 @@ class Model:
         return dict(physics=self.x.tolist(), learned={k: p.h.tolist() for k, p in self.gp.items()}, counted=self.counted)
 
 
-def part_watts(t):
-    """Watts of a test at PART of its full thrust (nan when it has no row that low)."""
-    goal = PART * t.thrust[-1]
+def part_watts(t, of=PART):
+    """Watts of a test at this share of its full thrust (nan when it has no row that low)."""
+    goal = of * t.thrust[-1]
     return float(np.exp(np.interp(math.log(goal), np.log(t.thrust), np.log(t.watts)))) if t.thrust[0] <= goal else math.nan
 
 
@@ -403,7 +410,7 @@ def load(tests, specs, paths, keep_in, say=None):
     if kept and kept.get("data") == mark:
         return Model(tests, specs, kept)
     if say:
-        say("the motor test data changed: learning from it again (about a minute)")
+        say("the motor test data changed: learning from it again (a few minutes)")
     model = Model(tests, specs)
     try:
         tmp = f"{keep_in}.{os.getpid()}"
