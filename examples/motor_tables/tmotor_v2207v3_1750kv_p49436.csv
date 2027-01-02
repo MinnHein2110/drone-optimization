@@ -1,0 +1,8 @@
+# T-Motor (Ligpower) VELOX V2207 V3 1750KV with P49436-3 (4.94 x 4.36 x 3 inch), 6S
+# source: https://www.ligpower.com/product/v2207-v3-kv1750-fpv-motor.html (read 29 Dec 2026)
+throttle (%), voltage (V), current (A), rpm, thrust (g), power (W)
+20, 24.0, 2.2, 12307.3, 194.5, 52.1
+40, 24.0, 6.6, 18546.7, 470.0, 159.1
+60, 23.9, 11.7, 22433.6, 704.2, 280.2
+80, 23.8, 17.9, 26349.9, 979.6, 424.8
+100, 23.6, 30.2, 31292.4, 1370.9, 711.2

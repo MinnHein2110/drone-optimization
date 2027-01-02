@@ -1,0 +1,53 @@
+# MY DRONE: 8 x BrotherHobby LPD 2306.5 2000KV + Gemfan 513D (reversible 5-inch prop)
+#
+#   python autosize.py --config examples/my_drone.yaml     step 1: picks the battery, no search (about 2 minutes)
+#   python opt.py --config examples/my_drone.yaml          step 2: the full layout search (long)
+#   python opt.py --config examples/my_drone.yaml --fast   or a short trial search first
+#
+# Lines marked CHANGE ME are your choices.  Everything else comes from the parts.
+
+goal:
+  objective: flight_time         # CHANGE ME: what to make best (flight_time, balance, payload, compact, ...)
+
+rotors:
+  count: 8                       # CHANGE ME: number of motors
+
+hover_check:
+  attitude_cap_deg: 180          # CHANGE ME: 180 = can hover at every angle, 45 = tilts up to 45 degrees only
+  torque_reserve: [0.3, 0.3, 0.3]   # N*m left for steering
+
+propeller:                       # Gemfan 513D, from Gemfan's page
+  diameter: 0.129                # m
+  mass: 0.0044                   # kg
+  pitch: 0.0889                  # m (3.5 inch; Pyrodrone prints 4.9 inch).  Only used for the airflow loss
+  thickness: 0.011               # m, space kept free for the spinning blades
+
+motor:                           # BrotherHobby LPD 2306.5 2000KV, from shop listings
+  diameter: 0.0297               # m
+  height: 0.0189                 # m, body without the shaft
+  mass: 0.0335                   # kg
+  max_thrust_reverse: 1          # above 0 = reversible.  The real thrust comes from the table below
+
+propulsion:                      # version 3.10: the thrust comes from the names of the parts (thrust.py)
+  thrust_table: auto             # a real test when data/motor_tests.csv has one, otherwise an ESTIMATE.  Your own test: put its file name here
+  motor: "BrotherHobby LPD 2306.5 2000KV"
+  prop: "Gemfan 513D 5.1x3.5x3 3D"     # diameter x pitch x blades in inches; 3D = pushes both ways (Pyrodrone prints pitch 4.9)
+  known_tests: []                # got a real test of this motor?  Full throttle, any propeller, like "HQ 5x4.3x3, 23.5 V, 1800 g, 46 A"
+                                 # (the shop's 2048 g with the HQ 5.1x4.1x3 is already in the data)
+  motor_max_current: 52.9        # A, from the listing (a short peak, the motor gets very hot there)
+  motor_rated_voltage: 22.2      # V: 6S battery
+  esc_max_current: auto          # the report says which ESC size you need; type yours here to check it
+
+battery:
+  pack: auto                     # picks a real battery from the list
+  auto:
+    flight_time_min: 10          # CHANGE ME: minutes of hover you want
+
+hub:
+  size: auto
+  mass: auto
+
+arm: {linear_density: 0.25}      # kg per metre, with motor mounts and screws
+
+output:
+  prefix: my_drone               # the result files start with this name
